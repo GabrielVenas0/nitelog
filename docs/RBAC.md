@@ -64,3 +64,4 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 - How does a MEMBER find a PRIVATE project to request access (listed by name, or only through a shared link)?
 - Can a removed MEMBER rejoin a PUBLIC project right away?
 - Default visibility for new and existing projects.
+- Task titles from PRIVATE projects must not reach a public GitHub repository: which repository receives each project's issues?

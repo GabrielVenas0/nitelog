@@ -2,10 +2,20 @@
 
 Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. Default: DENY.
 
+"Explicit DENY" means only the Invariants below. A DENY cell in a table means "not granted by this role"; it does not block the NITE_ADMIN override.
+
 ## Scopes & Roles
 - global_role: NITE_ADMIN | MEMBER | GUEST
 - project_role: PROJECT_MANAGER | MEMBER | GUEST
 - membership_status: INVITED | PENDING | ACTIVE (only ACTIVE enforces project_role)
+- project_visibility: PUBLIC | PRIVATE
+
+## Visibility & Membership
+- Visibility is chosen when a project is created and can be changed later (action `project.settings_sensitive.update`).
+- PUBLIC: GUEST and MEMBER can view it without membership. A MEMBER can join without approval.
+- PRIVATE: never visible to a global GUEST. A MEMBER needs an invitation or an approved request to get in.
+- Non-members, INVITED and PENDING users are not project members and have no project_role. On a PRIVATE project they have no access.
+- INVITED: the project invited the user, who still has to accept. PENDING: the user asked to join and awaits `membership.review`.
 
 ## Global Permissions
 | Action | GUEST | MEMBER | NITE_ADMIN |
@@ -14,10 +24,14 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | global_role.manage | DENY | DENY | ALLOW |
 | public_projects.read | ALLOW | ALLOW | ALLOW |
 | project.create | DENY | ALLOW | ALLOW |
+| public_project.join | DENY | ALLOW | ALLOW |
+| private_project.request_access | DENY | ALLOW | ALLOW |
 | project.override_access | DENY | DENY | ALLOW |
 | audit_reports.read | DENY | DENY | ALLOW |
 
 ## Project Permissions
+`project.read` includes `task.read`.
+
 | Action | GUEST | MEMBER | PROJECT_MANAGER | NITE_ADMIN (global) |
 | --- | --- | --- | --- | --- |
 | project.read | ALLOW | ALLOW | ALLOW | ALLOW |
@@ -40,3 +54,13 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 3. PROJECT_MANAGER cannot modify global_role or grant NITE_ADMIN.
 4. Multi-project access uses multiple memberships; no separate role exists.
 5. Every project must retain at least one ACTIVE PROJECT_MANAGER unless NITE_ADMIN intervenes.
+6. A global GUEST can never view a PRIVATE project, whatever the membership record says.
+7. PROJECT_MANAGER may demote other PROJECT_MANAGERs, subject to invariant 5.
+
+## Integrations
+- One task = one GitHub issue. Only users allowed to `task.create` can trigger it.
+
+## Open Questions
+- How does a MEMBER find a PRIVATE project to request access (listed by name, or only through a shared link)?
+- Can a removed MEMBER rejoin a PUBLIC project right away?
+- Default visibility for new and existing projects.

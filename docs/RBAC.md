@@ -57,10 +57,12 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 ## Registration
 - Anyone can register; a new account is always global_role=GUEST.
 - Only a NITE_ADMIN can promote an account to MEMBER or NITE_ADMIN.
-- Someone who leaves NITe is demoted to GUEST and leaves their projects. The account is not deactivated.
 - The first NITE_ADMIN comes from server configuration. No default credentials.
 
 ## Account Deactivation
+- Nitelog is for members of NITe. When someone leaves NITe, their account is deactivated and they lose all access to Nitelog.
+- An account is deactivated when `users.deactivated_at` is set; the timestamp records when. There is no separate status column.
+- LEFT and REMOVED are about a single project, not about leaving NITe.
 - Accounts are deactivated, never deleted. Tasks and other history of the user are kept (no cascade delete).
 - A deactivated account cannot log in, and existing sessions are rejected.
 

@@ -9,7 +9,7 @@ Server-side sessions replace JWT, so that logout and account deactivation take e
 - Cookie with a random opaque token (32 bytes): `HttpOnly`, `Secure` (production), `SameSite=Lax`.
 - The database stores only the SHA-256 hash of the token.
 - Expires after 24 h without use, and always after 7 days.
-- Logout deletes the current session. Deactivation deletes all sessions of the user.
+- Logout deletes the current session. Deactivation (for example, when someone leaves NITe) deletes all sessions of the user.
 
 ## Request Order
 valid session -> active account -> role -> permission. Checked in the backend on every request.

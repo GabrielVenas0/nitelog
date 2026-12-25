@@ -12,6 +12,8 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 
 ## Visibility & Membership
 - Visibility is chosen when a project is created and can be changed later (action `project.settings_sensitive.update`).
+- Default visibility is PRIVATE, including for projects that already exist.
+- A MEMBER requests access to a PRIVATE project only through its link; it is not listed to non-members.
 - PUBLIC: GUEST and MEMBER can view it without membership. A MEMBER can join without approval.
 - PRIVATE: never visible to a global GUEST. A MEMBER needs an invitation or an approved request to get in.
 - Non-members, INVITED and PENDING users are not project members and have no project_role. On a PRIVATE project they have no access.
@@ -28,6 +30,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | private_project.request_access | DENY | ALLOW | ALLOW |
 | project.override_access | DENY | DENY | ALLOW |
 | audit_reports.read | DENY | DENY | ALLOW |
+| user.deactivate | DENY | DENY | ALLOW |
 
 ## Project Permissions
 `project.read` includes `task.read`.
@@ -48,6 +51,10 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | project.settings_sensitive.update | DENY | DENY | ALLOW | ALLOW |
 | project.delete | DENY | DENY | DENY | ALLOW |
 
+## Account Deactivation
+- Accounts are deactivated, never deleted. Tasks and other history of the user are kept (no cascade delete).
+- A deactivated account cannot log in, and existing sessions are rejected.
+
 ## Invariants
 1. Creator of a project becomes ACTIVE PROJECT_MANAGER on that project.
 2. global_role=GUEST can never perform write actions in any project.
@@ -58,10 +65,12 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 7. PROJECT_MANAGER may demote other PROJECT_MANAGERs, subject to invariant 5.
 
 ## Integrations
-- One task = one GitHub issue. Only users allowed to `task.create` can trigger it.
+- Each project may configure its own GitHub repository. Without one, no issue is created.
+- With a repository configured, one task = one GitHub issue. Only users allowed to `task.create` can trigger it.
+- A PRIVATE project may only use a private repository.
 
 ## Open Questions
-- How does a MEMBER find a PRIVATE project to request access (listed by name, or only through a shared link)?
-- Can a removed MEMBER rejoin a PUBLIC project right away?
-- Default visibility for new and existing projects.
-- Task titles from PRIVATE projects must not reach a public GitHub repository: which repository receives each project's issues?
+- Can a MEMBER removed from a project rejoin it on their own (PUBLIC project), or only by invitation?
+
+## Out of Scope For Now
+- Microsoft / UNIJORGE sign-in and Microsoft 365 integrations.

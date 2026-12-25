@@ -81,6 +81,7 @@ func (f *fixture) addUser(t *testing.T, name, globalRole string) uuid.UUID {
 	t.Helper()
 	user, err := f.api.DB.CreateUser(context.Background(), database.CreateUserParams{
 		Username: name, Email: name + "@example.com", PasswordHash: "!", GlobalRole: globalRole,
+		ApprovedAt: sql.NullTime{Time: time.Now(), Valid: true},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +139,18 @@ func (f *fixture) do(userID uuid.UUID, method, path, body string) *httptest.Resp
 	mux.HandleFunc("GET /projects/{id}", f.api.GetProjectByID)
 	mux.HandleFunc("PUT /projects/{id}/visibility", f.api.UpdateProjectVisibility)
 	mux.HandleFunc("GET /projects/{id}/members", f.api.ListProjectMembers)
+	mux.HandleFunc("GET /myinvitations", f.api.GetMyProjectInvitations)
+	mux.HandleFunc("GET /projects/{id}/membership", f.api.GetMembership)
+	mux.HandleFunc("POST /projects/{id}/join", f.api.JoinProject)
+	mux.HandleFunc("POST /projects/{id}/leave", f.api.LeaveProject)
+	mux.HandleFunc("DELETE /projects/{id}/invitation", f.api.DeclineProjectInvitation)
+	mux.HandleFunc("DELETE /projects/{id}/request", f.api.CancelJoinRequest)
+	mux.HandleFunc("POST /projects/{id}/invitations", f.api.InviteMember)
+	mux.HandleFunc("DELETE /projects/{id}/invitations/{user_id}", f.api.CancelProjectInvitation)
+	mux.HandleFunc("POST /projects/{id}/requests/{user_id}/approve", f.api.ApproveJoinRequest)
+	mux.HandleFunc("DELETE /projects/{id}/requests/{user_id}", f.api.RejectJoinRequest)
+	mux.HandleFunc("PUT /projects/{id}/members/{user_id}/role", f.api.UpdateMemberRole)
+	mux.HandleFunc("DELETE /projects/{id}/members/{user_id}", f.api.RemoveMember)
 	mux.HandleFunc("GET /projects/{project_id}/tasks", f.api.ListProjectTasks)
 	mux.HandleFunc("POST /projects/{project_id}/tasks", f.api.CreateTask)
 	mux.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", f.api.DeleteTask)

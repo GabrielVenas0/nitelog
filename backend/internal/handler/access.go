@@ -4,6 +4,7 @@ import (
 	"backend/internal/database"
 	"backend/internal/middleware"
 	"backend/internal/rbac"
+	"context"
 	"database/sql"
 	"errors"
 	"log"
@@ -13,14 +14,19 @@ import (
 	"github.com/google/uuid"
 )
 
+const projectNotFound = "Projeto não encontrado."
+
 // projectAccess is what a user may do in one project, following docs/RBAC.md.
-// projectRole is empty unless the user's membership is ACTIVE.
+// membershipStatus is empty when the user never had one, and projectRole is
+// empty unless it is ACTIVE.
 type projectAccess struct {
-	userID      uuid.UUID
-	projectID   uuid.UUID
-	visibility  string
-	globalRole  string
-	projectRole string
+	userID           uuid.UUID
+	projectID        uuid.UUID
+	projectName      string
+	visibility       string
+	globalRole       string
+	membershipStatus string
+	projectRole      string
 }
 
 func (a projectAccess) isNiteAdmin() bool {
@@ -94,6 +100,31 @@ func requestUserID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return userID, true
 }
 
+// loadProjectAccess gives no access, rather than an error, when the project or
+// the user does not exist.
+func loadProjectAccess(ctx context.Context, q *database.Queries, userID, projectID uuid.UUID) (projectAccess, error) {
+	row, err := q.GetProjectAccess(ctx, database.GetProjectAccessParams{
+		ProjectID: projectID,
+		UserID:    userID,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return projectAccess{}, err
+	}
+
+	access := projectAccess{
+		userID:           userID,
+		projectID:        projectID,
+		projectName:      row.Name,
+		visibility:       row.Visibility,
+		globalRole:       row.GlobalRole,
+		membershipStatus: row.MembershipStatus.String,
+	}
+	if access.membershipStatus == rbac.MembershipActive {
+		access.projectRole = row.ProjectRole.String
+	}
+	return access, nil
+}
+
 // requireProjectAccess loads the caller's access to the project and checks that
 // they can read it. When it returns false, the error response is already sent.
 // A project the caller cannot read gets the same 404 as one that does not
@@ -110,26 +141,15 @@ func (api *ApiConfig) requireProjectAccess(w http.ResponseWriter, r *http.Reques
 		return projectAccess{}, false
 	}
 
-	row, err := api.DB.GetProjectAccess(r.Context(), database.GetProjectAccessParams{
-		ProjectID: projectID,
-		UserID:    userID,
-	})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	access, err := loadProjectAccess(r.Context(), api.DB, userID, projectID)
+	if err != nil {
 		log.Printf("[requireProjectAccess] %v", err)
 		respondWithError(w, http.StatusInternalServerError, "Erro ao verificar o acesso ao projeto.")
 		return projectAccess{}, false
 	}
 
-	access := projectAccess{
-		userID:      userID,
-		projectID:   projectID,
-		visibility:  row.Visibility,
-		globalRole:  row.GlobalRole,
-		projectRole: row.ProjectRole.String,
-	}
-
 	if !access.canRead() {
-		respondWithError(w, http.StatusNotFound, "Projeto não encontrado.")
+		respondWithError(w, http.StatusNotFound, projectNotFound)
 		return projectAccess{}, false
 	}
 

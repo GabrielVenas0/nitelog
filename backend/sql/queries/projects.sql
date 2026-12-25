@@ -13,10 +13,10 @@ FROM projects
 WHERE id = $1 LIMIT 1;
 
 -- name: GetProjectAccess :one
-SELECT u.global_role, p.visibility, pm.role AS project_role
+SELECT u.global_role, p.name, p.visibility, pm.role AS project_role, pm.status AS membership_status
 FROM users u
 INNER JOIN projects p ON p.id = sqlc.arg(project_id)
-LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id AND pm.status = 'ACTIVE'
+LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id
 WHERE u.id = sqlc.arg(user_id);
 
 -- name: UpdateProjectGithubRepo :one
@@ -40,13 +40,10 @@ WHERE pm.user_id = $1
 ORDER BY p.name ASC;
 
 -- name: GetExploreProjects :many
-SELECT p.id, p.name, p.created_at
+SELECT p.id, p.name, p.visibility, p.created_at, COALESCE(pm.status, '')::text AS membership_status
 FROM projects p
 INNER JOIN users u ON u.id = sqlc.arg(user_id)
+LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id
 WHERE (p.visibility = 'PUBLIC' OR u.global_role = 'NITE_ADMIN')
-  AND NOT EXISTS (
-    SELECT 1
-    FROM projects_members pm
-    WHERE pm.project_id = p.id AND pm.user_id = u.id AND pm.status = 'ACTIVE'
-  )
+  AND pm.status IS DISTINCT FROM 'ACTIVE'
 ORDER BY p.created_at DESC;

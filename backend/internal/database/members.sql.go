@@ -7,9 +7,111 @@ package database
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/google/uuid"
 )
+
+const deleteProjectMember = `-- name: DeleteProjectMember :exec
+DELETE FROM projects_members
+WHERE project_id = $1 AND user_id = $2
+`
+
+type DeleteProjectMemberParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteProjectMember(ctx context.Context, arg DeleteProjectMemberParams) error {
+	_, err := q.db.ExecContext(ctx, deleteProjectMember, arg.ProjectID, arg.UserID)
+	return err
+}
+
+const getProjectMember = `-- name: GetProjectMember :one
+SELECT role, status, removed_at
+FROM projects_members
+WHERE project_id = $1 AND user_id = $2
+`
+
+type GetProjectMemberParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+type GetProjectMemberRow struct {
+	Role      string       `json:"role"`
+	Status    string       `json:"status"`
+	RemovedAt sql.NullTime `json:"removed_at"`
+}
+
+func (q *Queries) GetProjectMember(ctx context.Context, arg GetProjectMemberParams) (GetProjectMemberRow, error) {
+	row := q.db.QueryRowContext(ctx, getProjectMember, arg.ProjectID, arg.UserID)
+	var i GetProjectMemberRow
+	err := row.Scan(&i.Role, &i.Status, &i.RemovedAt)
+	return i, err
+}
+
+const hasOtherManager = `-- name: HasOtherManager :one
+SELECT EXISTS (
+    SELECT 1
+    FROM projects_members pm
+    INNER JOIN users u ON u.id = pm.user_id
+    WHERE pm.project_id = $1
+      AND pm.user_id <> $2
+      AND pm.role = 'PROJECT_MANAGER'
+      AND pm.status = 'ACTIVE'
+      AND u.deactivated_at IS NULL
+)
+`
+
+type HasOtherManagerParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) HasOtherManager(ctx context.Context, arg HasOtherManagerParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasOtherManager, arg.ProjectID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listMyProjectInvitations = `-- name: ListMyProjectInvitations :many
+SELECT p.id, p.name, p.visibility
+FROM projects p
+INNER JOIN projects_members pm ON pm.project_id = p.id
+WHERE pm.user_id = $1 AND pm.status = 'INVITED'
+ORDER BY p.name ASC
+`
+
+type ListMyProjectInvitationsRow struct {
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Visibility string    `json:"visibility"`
+}
+
+func (q *Queries) ListMyProjectInvitations(ctx context.Context, userID uuid.UUID) ([]ListMyProjectInvitationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMyProjectInvitations, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMyProjectInvitationsRow
+	for rows.Next() {
+		var i ListMyProjectInvitationsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Visibility); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const listProjectMembers = `-- name: ListProjectMembers :many
 SELECT pm.user_id, u.username, pm.role, pm.status
@@ -55,4 +157,49 @@ func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockProject = `-- name: LockProject :one
+SELECT id
+FROM projects
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+// Membership changes of a project take this lock, so they happen one at a time.
+func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, lockProject, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const setProjectMember = `-- name: SetProjectMember :exec
+INSERT INTO projects_members (project_id, user_id, role, status)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (project_id, user_id)
+DO UPDATE SET role = EXCLUDED.role,
+              status = EXCLUDED.status,
+              removed_at = CASE EXCLUDED.status
+                  WHEN 'ACTIVE' THEN NULL
+                  WHEN 'REMOVED' THEN COALESCE(projects_members.removed_at, NOW())
+                  ELSE projects_members.removed_at
+              END
+`
+
+type SetProjectMemberParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Role      string    `json:"role"`
+	Status    string    `json:"status"`
+}
+
+func (q *Queries) SetProjectMember(ctx context.Context, arg SetProjectMemberParams) error {
+	_, err := q.db.ExecContext(ctx, setProjectMember,
+		arg.ProjectID,
+		arg.UserID,
+		arg.Role,
+		arg.Status,
+	)
+	return err
 }

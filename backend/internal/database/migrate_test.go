@@ -57,7 +57,7 @@ func TestSchemaRules(t *testing.T) {
 	)
 	rejected := []struct {
 		name, query string
-		code        pq.ErrorCode
+		code        string
 	}{
 		{"unknown global role", `UPDATE users SET global_role = 'Admin'`, check},
 		{"unknown visibility", `UPDATE projects SET visibility = 'HIDDEN'`, check},
@@ -70,7 +70,7 @@ func TestSchemaRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := db.Exec(tc.query)
 			var pqErr *pq.Error
-			if !errors.As(err, &pqErr) || pqErr.Code != tc.code {
+			if !errors.As(err, &pqErr) || string(pqErr.Code) != tc.code {
 				t.Errorf("got %v, want Postgres error %s", err, tc.code)
 			}
 		})

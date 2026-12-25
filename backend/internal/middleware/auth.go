@@ -9,6 +9,10 @@ import (
 	"net/http"
 )
 
+type contextKey string
+
+const UserIDKey contextKey = "userID"
+
 // NewAuthMiddleware lets a request through only with a valid session of an
 // active account, and puts the user's ID in the request context.
 func NewAuthMiddleware(sessions *session.Store) func(http.HandlerFunc) http.HandlerFunc {
@@ -31,7 +35,7 @@ func NewAuthMiddleware(sessions *session.Store) func(http.HandlerFunc) http.Hand
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), "userID", userID.String())
+			ctx := context.WithValue(r.Context(), UserIDKey, userID.String())
 			next.ServeHTTP(w, r.WithContext(ctx))
 		}
 	}

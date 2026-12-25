@@ -4,7 +4,7 @@ import (
 	"backend/env"
 	"backend/internal/database"
 	"backend/internal/handler"
-	. "backend/internal/middleware"
+	"backend/internal/middleware"
 	"backend/internal/session"
 	"context"
 	"log"
@@ -15,7 +15,7 @@ func main() {
 	env.Load()
 
 	db := database.Connect()
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := database.Migrate(context.Background(), db); err != nil {
 		log.Fatal("Error applying migrations: ", err)
@@ -31,26 +31,26 @@ func main() {
 
 	api.SeedUsers()
 
-	AuthMiddleware := NewAuthMiddleware(api.Sessions)
+	requireAuth := middleware.NewAuthMiddleware(api.Sessions)
 
 	router := http.NewServeMux()
 
 	router.HandleFunc("POST /auth/register", api.Register)
 	router.HandleFunc("POST /auth/login", api.Login)
 	router.HandleFunc("POST /auth/logout", api.Logout)
-	router.HandleFunc("GET /auth/me", AuthMiddleware(api.GetMe))
+	router.HandleFunc("GET /auth/me", requireAuth(api.GetMe))
 
-	router.HandleFunc("POST /projects", AuthMiddleware(api.CreateProject))
-	router.HandleFunc("GET /explore", AuthMiddleware(api.GetExploreProjects))
-	router.HandleFunc("GET /myprojects", AuthMiddleware(api.GetMyProjects))
-	router.HandleFunc("GET /projects/{id}", AuthMiddleware(api.GetProjectByID))
-	// router.HandleFunc("DELETE /projects/{id}",AuthMiddleware(handler.DeleteProject))
+	router.HandleFunc("POST /projects", requireAuth(api.CreateProject))
+	router.HandleFunc("GET /explore", requireAuth(api.GetExploreProjects))
+	router.HandleFunc("GET /myprojects", requireAuth(api.GetMyProjects))
+	router.HandleFunc("GET /projects/{id}", requireAuth(api.GetProjectByID))
+	// router.HandleFunc("DELETE /projects/{id}", requireAuth(api.DeleteProject))
 
-	router.HandleFunc("POST /projects/{project_id}/tasks", AuthMiddleware(api.CreateTask))
-	router.HandleFunc("GET /projects/{project_id}/tasks", AuthMiddleware(api.ListProjectTasks))
-	router.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", AuthMiddleware(api.DeleteTask))
+	router.HandleFunc("POST /projects/{project_id}/tasks", requireAuth(api.CreateTask))
+	router.HandleFunc("GET /projects/{project_id}/tasks", requireAuth(api.ListProjectTasks))
+	router.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", requireAuth(api.DeleteTask))
 
 	router.HandleFunc("/health", handler.HealthCheck)
 
-	log.Fatal(http.ListenAndServe(":8080", EnableCORS(router)))
+	log.Fatal(http.ListenAndServe(":8080", middleware.EnableCORS(router)))
 }

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/rbac"
 	"backend/internal/utils"
 	"context"
 	"encoding/json"
@@ -20,10 +21,10 @@ type userReq struct {
 }
 
 type userRes struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	Email    string `json:"email"`
-	Role     string `json:"role"`
+	ID         string `json:"id"`
+	Username   string `json:"username"`
+	Email      string `json:"email"`
+	GlobalRole string `json:"global_role"`
 }
 
 func (api *ApiConfig) SeedUsers() {
@@ -37,7 +38,7 @@ func (api *ApiConfig) SeedUsers() {
 		Username:     "admin",
 		Email:        "admin@admin.com",
 		PasswordHash: string(hashedPass),
-		Role:         "Admin",
+		GlobalRole:   rbac.GlobalRoleNiteAdmin,
 	}
 
 	ctx := context.Background()
@@ -75,7 +76,7 @@ func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 		Username:     req.Username,
 		Email:        req.Email,
 		PasswordHash: string(hashedPass),
-		Role:         "Membro",
+		GlobalRole:   rbac.GlobalRoleGuest,
 	}
 
 	user, err := api.DB.CreateUser(r.Context(), params)
@@ -91,8 +92,9 @@ func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := utils.GenerateToken(user.ID.String())
+	token, err := api.Sessions.Create(r.Context(), user.ID)
 	if err != nil {
+		log.Printf("failed to create session: %v", err)
 		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar autenticação.")
 		return
 	}
@@ -103,10 +105,10 @@ func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusCreated)
 
 	res := userRes{
-		ID:       user.ID.String(),
-		Username: user.Username,
-		Email:    user.Email,
-		Role:     user.Role,
+		ID:         user.ID.String(),
+		Username:   user.Username,
+		Email:      user.Email,
+		GlobalRole: user.GlobalRole,
 	}
 
 	json.NewEncoder(w).Encode(res)
@@ -135,9 +137,15 @@ func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := utils.GenerateToken(user.ID.String())
+	if user.DeactivatedAt.Valid {
+		respondWithError(w, http.StatusForbidden, "Esta conta está desativada.")
+		return
+	}
+
+	token, err := api.Sessions.Create(r.Context(), user.ID)
 	if err != nil {
-		log.Println("Erro ao gerar token")
+		log.Printf("failed to create session: %v", err)
+		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar autenticação.")
 		return
 	}
 
@@ -148,7 +156,16 @@ func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func Logout(w http.ResponseWriter, _ *http.Request) {
+// Logout does not require a valid session, so an expired cookie is cleared too.
+func (api *ApiConfig) Logout(w http.ResponseWriter, r *http.Request) {
+	if current, err := r.Cookie(utils.SessionCookieName); err == nil {
+		if err := api.Sessions.Delete(r.Context(), current.Value); err != nil {
+			log.Printf("failed to delete session: %v", err)
+			respondWithError(w, http.StatusInternalServerError, "Erro ao sair da conta.")
+			return
+		}
+	}
+
 	cookie := utils.GenerateLogoutCookie()
 
 	http.SetCookie(w, cookie)
@@ -177,10 +194,10 @@ func (api *ApiConfig) GetMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	res := userRes{
-		ID:       user.ID.String(),
-		Username: user.Username,
-		Email:    user.Email,
-		Role:     user.Role,
+		ID:         user.ID.String(),
+		Username:   user.Username,
+		Email:      user.Email,
+		GlobalRole: user.GlobalRole,
 	}
 
 	json.NewEncoder(w).Encode(res)

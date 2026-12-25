@@ -5,6 +5,8 @@ import (
 	"backend/internal/database"
 	"backend/internal/handler"
 	. "backend/internal/middleware"
+	"backend/internal/session"
+	"context"
 	"log"
 	"net/http"
 )
@@ -14,20 +16,28 @@ func main() {
 
 	db := database.Connect()
 	defer db.Close()
+
+	if err := database.Migrate(context.Background(), db); err != nil {
+		log.Fatal("Error applying migrations: ", err)
+	}
+
 	queries := database.New(db)
 
 	api := handler.ApiConfig{
-		DB:    queries,
-		SqlDB: db,
+		DB:       queries,
+		SqlDB:    db,
+		Sessions: session.NewStore(queries),
 	}
 
 	api.SeedUsers()
+
+	AuthMiddleware := NewAuthMiddleware(api.Sessions)
 
 	router := http.NewServeMux()
 
 	router.HandleFunc("POST /auth/register", api.Register)
 	router.HandleFunc("POST /auth/login", api.Login)
-	router.HandleFunc("POST /auth/logout", AuthMiddleware(handler.Logout))
+	router.HandleFunc("POST /auth/logout", api.Logout)
 	router.HandleFunc("GET /auth/me", AuthMiddleware(api.GetMe))
 
 	router.HandleFunc("POST /projects", AuthMiddleware(api.CreateProject))

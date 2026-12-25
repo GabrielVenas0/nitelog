@@ -20,6 +20,11 @@ SET status = $3, updated_at = NOW()
 WHERE id = $1 AND project_id = $2
 RETURNING *;
 
+-- name: SetTaskIssueURL :exec
+UPDATE tasks
+SET issue_url = $2
+WHERE id = $1;
+
 -- name: DeleteProjectTask :exec
 DELETE FROM tasks
 WHERE id = $1 AND project_id = $2;

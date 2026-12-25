@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import EllipsisMenu, { type MenuItem } from './EllipsisMenu'
+import { IssueLink } from './IssueLink'
 import { TaskModal } from './TaskModal'
 
 export const Kanban = () => {
@@ -196,20 +197,23 @@ function TaskCard({
       onDragEnd={onDragEnd}
       className='flex items-start justify-between gap-2 rounded-md border border-(--border) bg-(--bg) p-3 shadow-sm transition-colors hover:border-(--accent)'
     >
-      <button
-        type='button'
-        onClick={onOpen}
-        className='flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left'
-      >
-        <span className='w-full text-sm font-semibold wrap-break-word text-(--textPrimary)'>
-          {task.name}
-        </span>
-        {task.description && (
-          <span className='line-clamp-2 w-full text-xs wrap-break-word text-(--textSecondary)'>
-            {task.description}
+      <div className='flex min-w-0 flex-1 flex-col items-start gap-1'>
+        <button
+          type='button'
+          onClick={onOpen}
+          className='flex w-full cursor-pointer flex-col gap-1 text-left'
+        >
+          <span className='w-full text-sm font-semibold wrap-break-word text-(--textPrimary)'>
+            {task.name}
           </span>
-        )}
-      </button>
+          {task.description && (
+            <span className='line-clamp-2 w-full text-xs wrap-break-word text-(--textSecondary)'>
+              {task.description}
+            </span>
+          )}
+        </button>
+        <IssueLink url={task.issue_url} />
+      </div>
 
       <EllipsisMenu items={actions} />
     </div>

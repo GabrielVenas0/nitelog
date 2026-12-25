@@ -146,7 +146,7 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	api.syncTaskIssue(r.Context(), task)
+	task.IssueUrl = api.syncTaskIssue(r.Context(), task)
 
 	w.WriteHeader(http.StatusCreated)
 	err = json.NewEncoder(w).Encode(task)

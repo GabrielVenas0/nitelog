@@ -6,6 +6,7 @@ import (
 	"backend/internal/middleware"
 	"backend/internal/rbac"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -93,8 +94,25 @@ func TestCreateTaskSendsIssueToTheProjectRepository(t *testing.T) {
 		addIssueMember(t, api, project, user, rbac.ProjectRoleManager, rbac.MembershipActive)
 		issues.calls = nil
 
-		if w := callAs(user, api.CreateTask, project.ID, `{"name":"Corrigir login"}`); w.Code != http.StatusCreated {
+		w := callAs(user, api.CreateTask, project.ID, `{"name":"Corrigir login"}`)
+		if w.Code != http.StatusCreated {
 			t.Fatalf("status = %d: %s", w.Code, w.Body)
+		}
+
+		const wantURL = "https://github.example/issues/1"
+		var created database.Task
+		if err := json.NewDecoder(w.Body).Decode(&created); err != nil {
+			t.Fatal(err)
+		}
+		if created.IssueUrl == nil || *created.IssueUrl != wantURL {
+			t.Errorf("issue_url na resposta = %v", created.IssueUrl)
+		}
+		tasks, err := api.DB.ListProjectTasks(context.Background(), project.ID)
+		if err != nil || len(tasks) != 1 {
+			t.Fatalf("tarefas = %v, %v", tasks, err)
+		}
+		if tasks[0].IssueUrl == nil || *tasks[0].IssueUrl != wantURL {
+			t.Errorf("issue_url salvo = %v", tasks[0].IssueUrl)
 		}
 
 		want := issueCall{repo, "Corrigir login", "**Tarefa:** Corrigir login\n**Projeto:** " + name + "\n**Status:** Não iniciado"}
@@ -145,7 +163,10 @@ func TestCreateTaskWithoutIssue(t *testing.T) {
 			}
 			tasks, err := api.DB.ListProjectTasks(context.Background(), project.ID)
 			if err != nil || len(tasks) != 1 {
-				t.Errorf("a tarefa deveria estar salva: %v, %v", tasks, err)
+				t.Fatalf("a tarefa deveria estar salva: %v, %v", tasks, err)
+			}
+			if tasks[0].IssueUrl != nil {
+				t.Errorf("issue_url = %q, esperava nenhum", *tasks[0].IssueUrl)
 			}
 		})
 	}

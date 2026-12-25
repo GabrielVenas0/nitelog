@@ -54,6 +54,7 @@ type Task struct {
 	Label       sql.NullString `json:"label"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
+	IssueUrl    *string        `json:"issue_url"`
 	Description string         `json:"description"`
 }
 

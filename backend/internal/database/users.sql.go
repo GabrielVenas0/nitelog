@@ -7,21 +7,22 @@ package database
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/google/uuid"
 )
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (username, email, password_hash, role)
+INSERT INTO users (username, email, password_hash, global_role)
 VALUES ($1, $2, $3, $4)
-RETURNING id, username, email, password_hash, role, created_at, updated_at
+RETURNING id, username, email, password_hash, global_role, deactivated_at, created_at, updated_at
 `
 
 type CreateUserParams struct {
 	Username     string `json:"username"`
 	Email        string `json:"email"`
 	PasswordHash string `json:"password_hash"`
-	Role         string `json:"role"`
+	GlobalRole   string `json:"global_role"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -29,7 +30,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Username,
 		arg.Email,
 		arg.PasswordHash,
-		arg.Role,
+		arg.GlobalRole,
 	)
 	var i User
 	err := row.Scan(
@@ -37,7 +38,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Username,
 		&i.Email,
 		&i.PasswordHash,
-		&i.Role,
+		&i.GlobalRole,
+		&i.DeactivatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -45,16 +47,16 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, role
+SELECT id, username, email, global_role
 FROM users
 WHERE id = $1
 `
 
 type GetUserByIDRow struct {
-	ID       uuid.UUID `json:"id"`
-	Username string    `json:"username"`
-	Email    string    `json:"email"`
-	Role     string    `json:"role"`
+	ID         uuid.UUID `json:"id"`
+	Username   string    `json:"username"`
+	Email      string    `json:"email"`
+	GlobalRole string    `json:"global_role"`
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error) {
@@ -64,23 +66,24 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.ID,
 		&i.Username,
 		&i.Email,
-		&i.Role,
+		&i.GlobalRole,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, password_hash, role
+SELECT id, username, email, password_hash, global_role, deactivated_at
 FROM users
 WHERE username = $1
 `
 
 type GetUserByUsernameRow struct {
-	ID           uuid.UUID `json:"id"`
-	Username     string    `json:"username"`
-	Email        string    `json:"email"`
-	PasswordHash string    `json:"password_hash"`
-	Role         string    `json:"role"`
+	ID            uuid.UUID    `json:"id"`
+	Username      string       `json:"username"`
+	Email         string       `json:"email"`
+	PasswordHash  string       `json:"password_hash"`
+	GlobalRole    string       `json:"global_role"`
+	DeactivatedAt sql.NullTime `json:"deactivated_at"`
 }
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error) {
@@ -91,13 +94,14 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.Username,
 		&i.Email,
 		&i.PasswordHash,
-		&i.Role,
+		&i.GlobalRole,
+		&i.DeactivatedAt,
 	)
 	return i, err
 }
 
 const seedUser = `-- name: SeedUser :execrows
-INSERT INTO users (username, email, password_hash, role)
+INSERT INTO users (username, email, password_hash, global_role)
 VALUES($1, $2, $3, $4)
 ON CONFLICT DO NOTHING
 `
@@ -106,7 +110,7 @@ type SeedUserParams struct {
 	Username     string `json:"username"`
 	Email        string `json:"email"`
 	PasswordHash string `json:"password_hash"`
-	Role         string `json:"role"`
+	GlobalRole   string `json:"global_role"`
 }
 
 func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) (int64, error) {
@@ -114,7 +118,7 @@ func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) (int64, erro
 		arg.Username,
 		arg.Email,
 		arg.PasswordHash,
-		arg.Role,
+		arg.GlobalRole,
 	)
 	if err != nil {
 		return 0, err

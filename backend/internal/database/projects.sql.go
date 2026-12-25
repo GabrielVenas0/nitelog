@@ -14,25 +14,31 @@ import (
 )
 
 const addProjectMember = `-- name: AddProjectMember :exec
-INSERT INTO projects_members (project_id, user_id, role)
-VALUES ($1, $2, $3)
+INSERT INTO projects_members (project_id, user_id, role, status)
+VALUES ($1, $2, $3, $4)
 `
 
 type AddProjectMemberParams struct {
 	ProjectID uuid.UUID `json:"project_id"`
 	UserID    uuid.UUID `json:"user_id"`
 	Role      string    `json:"role"`
+	Status    string    `json:"status"`
 }
 
 func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberParams) error {
-	_, err := q.db.ExecContext(ctx, addProjectMember, arg.ProjectID, arg.UserID, arg.Role)
+	_, err := q.db.ExecContext(ctx, addProjectMember,
+		arg.ProjectID,
+		arg.UserID,
+		arg.Role,
+		arg.Status,
+	)
 	return err
 }
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (name)
 VALUES ($1)
-RETURNING id, name, created_at, updated_at
+RETURNING id, name, visibility, github_repo, created_at, updated_at
 `
 
 func (q *Queries) CreateProject(ctx context.Context, name string) (Project, error) {
@@ -41,6 +47,8 @@ func (q *Queries) CreateProject(ctx context.Context, name string) (Project, erro
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -48,14 +56,16 @@ func (q *Queries) CreateProject(ctx context.Context, name string) (Project, erro
 }
 
 const getExploreProjects = `-- name: GetExploreProjects :many
-SELECT id, name, created_at
-FROM projects
-WHERE id NOT IN (
-  SELECT project_id
-  FROM projects_members
-  WHERE user_id = $1
-)
-ORDER BY created_at DESC
+SELECT p.id, p.name, p.created_at
+FROM projects p
+INNER JOIN users u ON u.id = $1
+WHERE (p.visibility = 'PUBLIC' OR u.global_role = 'NITE_ADMIN')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM projects_members pm
+    WHERE pm.project_id = p.id AND pm.user_id = u.id AND pm.status = 'ACTIVE'
+  )
+ORDER BY p.created_at DESC
 `
 
 type GetExploreProjectsRow struct {
@@ -91,19 +101,29 @@ const getMyProjects = `-- name: GetMyProjects :many
 SELECT p.id, p.name, p.created_at, p.updated_at
 FROM projects p
 INNER JOIN projects_members pm ON p.id = pm.project_id
+INNER JOIN users u ON u.id = pm.user_id
 WHERE pm.user_id = $1
+  AND pm.status = 'ACTIVE'
+  AND (p.visibility = 'PUBLIC' OR u.global_role <> 'GUEST')
 ORDER BY p.name ASC
 `
 
-func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]Project, error) {
+type GetMyProjectsRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]GetMyProjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, getMyProjects, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Project
+	var items []GetMyProjectsRow
 	for rows.Next() {
-		var i Project
+		var i GetMyProjectsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -124,10 +144,10 @@ func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]Projec
 }
 
 const getProjectAccess = `-- name: GetProjectAccess :one
-SELECT u.role AS global_role, pm.role AS project_role
+SELECT u.global_role, p.visibility, pm.role AS project_role
 FROM users u
 INNER JOIN projects p ON p.id = $1
-LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id AND pm.status = 'ACTIVE'
 WHERE u.id = $2
 `
 
@@ -138,13 +158,14 @@ type GetProjectAccessParams struct {
 
 type GetProjectAccessRow struct {
 	GlobalRole  string         `json:"global_role"`
+	Visibility  string         `json:"visibility"`
 	ProjectRole sql.NullString `json:"project_role"`
 }
 
 func (q *Queries) GetProjectAccess(ctx context.Context, arg GetProjectAccessParams) (GetProjectAccessRow, error) {
 	row := q.db.QueryRowContext(ctx, getProjectAccess, arg.ProjectID, arg.UserID)
 	var i GetProjectAccessRow
-	err := row.Scan(&i.GlobalRole, &i.ProjectRole)
+	err := row.Scan(&i.GlobalRole, &i.Visibility, &i.ProjectRole)
 	return i, err
 }
 
@@ -154,9 +175,16 @@ FROM projects
 WHERE id = $1 LIMIT 1
 `
 
-func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (Project, error) {
+type GetProjectByIdRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (GetProjectByIdRow, error) {
 	row := q.db.QueryRowContext(ctx, getProjectById, id)
-	var i Project
+	var i GetProjectByIdRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,

@@ -3,6 +3,7 @@ package handler
 import (
 	"backend/internal/database"
 	"backend/internal/middleware"
+	"backend/internal/rbac"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -17,6 +18,15 @@ type projectReq struct {
 
 func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+
+	user, ok := api.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if !canCreateProject(user.GlobalRole) {
+		respondWithError(w, http.StatusForbidden, "Você não tem permissão para criar projetos.")
+		return
+	}
 
 	var req projectReq
 
@@ -56,22 +66,11 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
-	if !ok {
-		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
-		return
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o userUUID")
-		return
-	}
-
 	err = qtx.AddProjectMember(r.Context(), database.AddProjectMemberParams{
 		ProjectID: project.ID,
-		UserID:    userUUID,
-		Role:      projectRoleAdmin,
+		UserID:    user.ID,
+		Role:      rbac.ProjectRoleManager,
+		Status:    rbac.MembershipActive,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao adicionar um admin ao projeto")
@@ -109,20 +108,6 @@ func (api *ApiConfig) GetExploreProjects(w http.ResponseWriter, r *http.Request)
 	userUUID, err := uuid.Parse(userID)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o userUUID")
-		return
-	}
-
-	user, err := api.DB.GetUserByID(r.Context(), userUUID)
-	if err != nil {
-		respondWithError(w, http.StatusUnauthorized, "Usuário não encontrado")
-		return
-	}
-
-	// Every project is PRIVATE until the schema has a visibility column, and
-	// private projects are not listed to non-members (docs/RBAC.md).
-	if user.Role != globalRoleAdmin {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("[]"))
 		return
 	}
 

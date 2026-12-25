@@ -2,17 +2,17 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/dbtest"
 	"backend/internal/middleware"
+	"backend/internal/rbac"
+	"backend/internal/session"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,103 +20,70 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// newTestAPI returns an API on an empty copy of the schema. It needs a
-// PostgreSQL URL in TEST_DATABASE_URL, such as
-// postgres://user:pass@localhost:5432/db?sslmode=disable. Each test gets its
-// own PostgreSQL schema, so existing tables are not touched.
+// newTestAPI returns an API on an empty, migrated schema.
 func newTestAPI(t *testing.T) *ApiConfig {
 	t.Helper()
-
-	rawURL := os.Getenv("TEST_DATABASE_URL")
-	if rawURL == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
-	}
-
-	admin, err := sql.Open("postgres", rawURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-
-	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("search_path", schema)
-	u.RawQuery = q.Encode()
-
-	db, err := sql.Open("postgres", u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	files, err := filepath.Glob("../../sql/schema/*.sql")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("schema files not found: %v", err)
-	}
-	sort.Strings(files)
-	for _, file := range files {
-		content, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(string(content)); err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
-	}
-
-	return &ApiConfig{DB: database.New(db), SqlDB: db}
+	db := dbtest.New(t)
+	queries := database.New(db)
+	return &ApiConfig{DB: queries, SqlDB: db, Sessions: session.NewStore(queries)}
 }
 
 type fixture struct {
 	api *ApiConfig
 
-	globalAdmin, projectAdmin, member, otherMember uuid.UUID
-	unknownRole, outsider, deleted                 uuid.UUID
+	// People, named after what they are in the private and public projects.
+	niteAdmin, manager, member, otherMember, projectGuest uuid.UUID
+	invited, pending, left, removed                       uuid.UUID
+	outsider                                              uuid.UUID
+	// Global GUESTs: one is an ACTIVE manager of both projects, one is in none.
+	guestManager, guest uuid.UUID
+	// Someone who is not in the database.
+	unknown uuid.UUID
 
-	project, otherProject database.Project
+	private, public database.Project
+	// The outsider manages this one.
+	other database.Project
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{api: newTestAPI(t), deleted: uuid.New()}
+	f := &fixture{api: newTestAPI(t), unknown: uuid.New()}
 
-	f.globalAdmin = f.addUser(t, "global-admin", globalRoleAdmin)
-	f.projectAdmin = f.addUser(t, "project-admin", globalRoleMember)
-	f.member = f.addUser(t, "member", globalRoleMember)
-	f.otherMember = f.addUser(t, "other-member", globalRoleMember)
-	f.unknownRole = f.addUser(t, "unknown-role", globalRoleMember)
-	f.outsider = f.addUser(t, "outsider", globalRoleMember)
+	f.private = f.addProject(t, "private", "PRIVATE")
+	f.public = f.addProject(t, "public", "PUBLIC")
+	f.other = f.addProject(t, "other", "PRIVATE")
 
-	f.project = f.addProject(t, "project")
-	f.otherProject = f.addProject(t, "other project")
+	f.niteAdmin = f.addUser(t, "nite-admin", "NITE_ADMIN")
+	f.guest = f.addUser(t, "guest", "GUEST")
+	f.outsider = f.addUser(t, "outsider", "MEMBER")
+	f.addMember(t, f.other, f.outsider, "PROJECT_MANAGER", "ACTIVE")
 
-	f.addMember(t, f.project, f.projectAdmin, projectRoleAdmin)
-	f.addMember(t, f.project, f.member, projectRoleMember)
-	f.addMember(t, f.project, f.otherMember, projectRoleMember)
-	f.addMember(t, f.project, f.unknownRole, "something-else")
-	// The outsider is an admin, but only of the other project.
-	f.addMember(t, f.otherProject, f.outsider, projectRoleAdmin)
+	for _, m := range []struct {
+		user                           *uuid.UUID
+		name, globalRole, role, status string
+	}{
+		{&f.manager, "manager", "MEMBER", "PROJECT_MANAGER", "ACTIVE"},
+		{&f.member, "member", "MEMBER", "MEMBER", "ACTIVE"},
+		{&f.otherMember, "other-member", "MEMBER", "MEMBER", "ACTIVE"},
+		{&f.projectGuest, "project-guest", "MEMBER", "GUEST", "ACTIVE"},
+		{&f.invited, "invited", "MEMBER", "PROJECT_MANAGER", "INVITED"},
+		{&f.pending, "pending", "MEMBER", "PROJECT_MANAGER", "PENDING"},
+		{&f.left, "left", "MEMBER", "PROJECT_MANAGER", "LEFT"},
+		{&f.removed, "removed", "MEMBER", "PROJECT_MANAGER", "REMOVED"},
+		{&f.guestManager, "guest-manager", "GUEST", "PROJECT_MANAGER", "ACTIVE"},
+	} {
+		*m.user = f.addUser(t, m.name, m.globalRole)
+		f.addMember(t, f.private, *m.user, m.role, m.status)
+		f.addMember(t, f.public, *m.user, m.role, m.status)
+	}
 
 	return f
 }
 
-func (f *fixture) addUser(t *testing.T, name, role string) uuid.UUID {
+func (f *fixture) addUser(t *testing.T, name, globalRole string) uuid.UUID {
 	t.Helper()
 	user, err := f.api.DB.CreateUser(context.Background(), database.CreateUserParams{
-		Username: name, Email: name + "@example.com", PasswordHash: "!", Role: role,
+		Username: name, Email: name + "@example.com", PasswordHash: "!", GlobalRole: globalRole,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -124,19 +91,20 @@ func (f *fixture) addUser(t *testing.T, name, role string) uuid.UUID {
 	return user.ID
 }
 
-func (f *fixture) addProject(t *testing.T, name string) database.Project {
+func (f *fixture) addProject(t *testing.T, name, visibility string) database.Project {
 	t.Helper()
 	project, err := f.api.DB.CreateProject(context.Background(), name)
 	if err != nil {
 		t.Fatal(err)
 	}
+	dbtest.Exec(t, f.api.SqlDB, "UPDATE projects SET visibility = $1 WHERE id = $2", visibility, project.ID)
 	return project
 }
 
-func (f *fixture) addMember(t *testing.T, project database.Project, user uuid.UUID, role string) {
+func (f *fixture) addMember(t *testing.T, project database.Project, user uuid.UUID, role, status string) {
 	t.Helper()
 	err := f.api.DB.AddProjectMember(context.Background(), database.AddProjectMemberParams{
-		ProjectID: project.ID, UserID: user, Role: role,
+		ProjectID: project.ID, UserID: user, Role: role, Status: status,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +134,8 @@ func (f *fixture) taskCount(t *testing.T, project database.Project) int {
 // do sends a request as userID, in the form AuthMiddleware hands it on.
 func (f *fixture) do(userID uuid.UUID, method, path, body string) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /projects", f.api.CreateProject)
+	mux.HandleFunc("GET /myprojects", f.api.GetMyProjects)
 	mux.HandleFunc("GET /explore", f.api.GetExploreProjects)
 	mux.HandleFunc("GET /projects/{id}", f.api.GetProjectByID)
 	mux.HandleFunc("GET /projects/{project_id}/tasks", f.api.ListProjectTasks)
@@ -208,25 +178,32 @@ func blockGitHub(t *testing.T) *int {
 
 func TestReadAccess(t *testing.T) {
 	f := newFixture(t)
-	f.addTask(t, f.project, uuid.NullUUID{UUID: f.member, Valid: true})
 
 	tests := []struct {
-		name string
-		user uuid.UUID
-		want int
+		name        string
+		user        uuid.UUID
+		wantPrivate int
+		wantPublic  int
 	}{
-		{"global admin", f.globalAdmin, http.StatusOK},
-		{"project admin", f.projectAdmin, http.StatusOK},
-		{"member", f.member, http.StatusOK},
-		{"unknown project role", f.unknownRole, http.StatusNotFound},
-		{"admin of another project", f.outsider, http.StatusNotFound},
-		{"deleted user", f.deleted, http.StatusNotFound},
+		{"nite admin", f.niteAdmin, http.StatusOK, http.StatusOK},
+		{"manager", f.manager, http.StatusOK, http.StatusOK},
+		{"member", f.member, http.StatusOK, http.StatusOK},
+		{"project guest", f.projectGuest, http.StatusOK, http.StatusOK},
+		{"invited", f.invited, http.StatusNotFound, http.StatusOK},
+		{"pending", f.pending, http.StatusNotFound, http.StatusOK},
+		{"left", f.left, http.StatusNotFound, http.StatusOK},
+		{"removed", f.removed, http.StatusNotFound, http.StatusOK},
+		{"manager of another project", f.outsider, http.StatusNotFound, http.StatusOK},
+		{"global guest", f.guest, http.StatusNotFound, http.StatusOK},
+		{"global guest with a membership", f.guestManager, http.StatusNotFound, http.StatusOK},
+		{"unknown user", f.unknown, http.StatusNotFound, http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := "/projects/" + f.project.ID.String()
-			expectStatus(t, f.do(tt.user, "GET", path, ""), tt.want)
-			expectStatus(t, f.do(tt.user, "GET", path+"/tasks", ""), tt.want)
+			for _, suffix := range []string{"", "/tasks"} {
+				expectStatus(t, f.do(tt.user, "GET", "/projects/"+f.private.ID.String()+suffix, ""), tt.wantPrivate)
+				expectStatus(t, f.do(tt.user, "GET", "/projects/"+f.public.ID.String()+suffix, ""), tt.wantPublic)
+			}
 		})
 	}
 }
@@ -235,7 +212,7 @@ func TestInaccessibleProjectLooksMissing(t *testing.T) {
 	f := newFixture(t)
 
 	for _, suffix := range []string{"", "/tasks"} {
-		hidden := f.do(f.outsider, "GET", "/projects/"+f.project.ID.String()+suffix, "")
+		hidden := f.do(f.outsider, "GET", "/projects/"+f.private.ID.String()+suffix, "")
 		missing := f.do(f.outsider, "GET", "/projects/"+uuid.NewString()+suffix, "")
 		expectStatus(t, missing, http.StatusNotFound)
 		if hidden.Code != missing.Code || hidden.Body.String() != missing.Body.String() {
@@ -243,8 +220,90 @@ func TestInaccessibleProjectLooksMissing(t *testing.T) {
 		}
 	}
 
-	expectStatus(t, f.do(f.globalAdmin, "GET", "/projects/"+uuid.NewString(), ""), http.StatusNotFound)
+	expectStatus(t, f.do(f.niteAdmin, "GET", "/projects/"+uuid.NewString(), ""), http.StatusNotFound)
 	expectStatus(t, f.do(f.member, "GET", "/projects/not-a-uuid", ""), http.StatusBadRequest)
+}
+
+func TestProjectLists(t *testing.T) {
+	f := newFixture(t)
+
+	tests := []struct {
+		name        string
+		user        uuid.UUID
+		wantMine    []string
+		wantExplore []string
+	}{
+		{"nite admin", f.niteAdmin, nil, []string{"other", "private", "public"}},
+		{"member", f.member, []string{"private", "public"}, nil},
+		{"invited", f.invited, nil, []string{"public"}},
+		{"left", f.left, nil, []string{"public"}},
+		{"removed", f.removed, nil, []string{"public"}},
+		{"outsider", f.outsider, []string{"other"}, []string{"public"}},
+		{"global guest", f.guest, nil, []string{"public"}},
+		{"global guest with a membership", f.guestManager, []string{"public"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for path, want := range map[string][]string{"/myprojects": tt.wantMine, "/explore": tt.wantExplore} {
+				rec := f.do(tt.user, "GET", path, "")
+				expectStatus(t, rec, http.StatusOK)
+
+				var projects []struct{ Name string }
+				if err := json.Unmarshal(rec.Body.Bytes(), &projects); err != nil {
+					t.Fatal(err)
+				}
+				var names []string
+				for _, p := range projects {
+					names = append(names, p.Name)
+				}
+				slices.Sort(names)
+				if !slices.Equal(names, want) {
+					t.Errorf("%s = %v, want %v", path, names, want)
+				}
+			}
+		})
+	}
+}
+
+func TestCreateProjectAccess(t *testing.T) {
+	f := newFixture(t)
+
+	tests := []struct {
+		name string
+		user uuid.UUID
+		want int
+	}{
+		{"nite admin", f.niteAdmin, http.StatusCreated},
+		{"member", f.outsider, http.StatusCreated},
+		{"guest", f.guest, http.StatusForbidden},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := fmt.Sprintf("new project %d", i)
+			expectStatus(t, f.do(tt.user, "POST", "/projects", `{"name":"`+name+`"}`), tt.want)
+
+			var created bool
+			err := f.api.SqlDB.QueryRow("SELECT EXISTS (SELECT 1 FROM projects WHERE name = $1)", name).Scan(&created)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if created != (tt.want == http.StatusCreated) {
+				t.Errorf("created = %v", created)
+			}
+		})
+	}
+}
+
+// The person who creates a project can use it right away.
+func TestCreatorCanUseNewProject(t *testing.T) {
+	f := newFixture(t)
+	expectStatus(t, f.do(f.outsider, "POST", "/projects", `{"name":"brand new"}`), http.StatusCreated)
+
+	var id string
+	if err := f.api.SqlDB.QueryRow("SELECT id FROM projects WHERE name = 'brand new'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, f.do(f.outsider, "GET", "/projects/"+id, ""), http.StatusOK)
 }
 
 func TestCreateTaskAccess(t *testing.T) {
@@ -252,25 +311,34 @@ func TestCreateTaskAccess(t *testing.T) {
 	calls := blockGitHub(t)
 
 	tests := []struct {
-		name string
-		user uuid.UUID
-		want int
+		name    string
+		user    uuid.UUID
+		project database.Project
+		want    int
 	}{
-		{"global admin", f.globalAdmin, http.StatusCreated},
-		{"project admin", f.projectAdmin, http.StatusCreated},
-		{"member", f.member, http.StatusCreated},
-		{"unknown project role", f.unknownRole, http.StatusNotFound},
-		{"admin of another project", f.outsider, http.StatusNotFound},
-		{"deleted user", f.deleted, http.StatusNotFound},
+		{"nite admin", f.niteAdmin, f.private, http.StatusCreated},
+		{"manager", f.manager, f.private, http.StatusCreated},
+		{"member", f.member, f.private, http.StatusCreated},
+		{"project guest", f.projectGuest, f.private, http.StatusForbidden},
+		{"left", f.left, f.private, http.StatusNotFound},
+		{"manager of another project", f.outsider, f.private, http.StatusNotFound},
+		{"global guest with a membership", f.guestManager, f.private, http.StatusNotFound},
+		{"unknown user", f.unknown, f.private, http.StatusNotFound},
+		{"public, member", f.member, f.public, http.StatusCreated},
+		{"public, not a member", f.outsider, f.public, http.StatusForbidden},
+		{"public, left", f.left, f.public, http.StatusForbidden},
+		{"public, invited", f.invited, f.public, http.StatusForbidden},
+		{"public, global guest", f.guest, f.public, http.StatusForbidden},
+		{"public, global guest with a membership", f.guestManager, f.public, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tasksBefore, callsBefore := f.taskCount(t, f.project), *calls
+			tasksBefore, callsBefore := f.taskCount(t, tt.project), *calls
 
-			rec := f.do(tt.user, "POST", "/projects/"+f.project.ID.String()+"/tasks", `{"name":"new task"}`)
+			rec := f.do(tt.user, "POST", "/projects/"+tt.project.ID.String()+"/tasks", `{"name":"new task"}`)
 			expectStatus(t, rec, tt.want)
 
-			created := f.taskCount(t, f.project) - tasksBefore
+			created := f.taskCount(t, tt.project) - tasksBefore
 			if tt.want == http.StatusCreated {
 				if created != 1 {
 					t.Errorf("created %d tasks, want 1", created)
@@ -286,78 +354,60 @@ func TestCreateTaskAccess(t *testing.T) {
 
 func TestDeleteTaskAccess(t *testing.T) {
 	f := newFixture(t)
-	byMember := uuid.NullUUID{UUID: f.member, Valid: true}
 
 	tests := []struct {
 		name    string
 		user    uuid.UUID
-		creator uuid.NullUUID
+		creator uuid.UUID
+		project database.Project
 		want    int
 	}{
-		{"global admin", f.globalAdmin, byMember, http.StatusNoContent},
-		{"project admin", f.projectAdmin, byMember, http.StatusNoContent},
-		{"creator", f.member, byMember, http.StatusNoContent},
-		{"member who is not the creator", f.otherMember, byMember, http.StatusForbidden},
-		{"member, task without creator", f.member, uuid.NullUUID{}, http.StatusForbidden},
-		{"creator who is no longer a member", f.outsider, uuid.NullUUID{UUID: f.outsider, Valid: true}, http.StatusNotFound},
-		{"admin of another project", f.outsider, byMember, http.StatusNotFound},
-		{"deleted user", f.deleted, byMember, http.StatusNotFound},
+		{"nite admin", f.niteAdmin, f.member, f.private, http.StatusNoContent},
+		{"manager", f.manager, f.member, f.private, http.StatusNoContent},
+		{"creator", f.member, f.member, f.private, http.StatusNoContent},
+		{"member who is not the creator", f.otherMember, f.member, f.private, http.StatusForbidden},
+		{"creator who is now a project guest", f.projectGuest, f.projectGuest, f.private, http.StatusForbidden},
+		{"creator who left", f.left, f.left, f.private, http.StatusNotFound},
+		{"manager of another project", f.outsider, f.member, f.private, http.StatusNotFound},
+		{"unknown user", f.unknown, f.member, f.private, http.StatusNotFound},
+		{"public, creator who left", f.left, f.left, f.public, http.StatusForbidden},
+		{"public, not a member", f.outsider, f.member, f.public, http.StatusForbidden},
+		{"public, global guest with a membership", f.guestManager, f.guestManager, f.public, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			task := f.addTask(t, f.project, tt.creator)
-			before := f.taskCount(t, f.project)
+			task := f.addTask(t, tt.project, uuid.NullUUID{UUID: tt.creator, Valid: true})
+			before := f.taskCount(t, tt.project)
 
-			rec := f.do(tt.user, "DELETE", "/projects/"+f.project.ID.String()+"/tasks/"+task.ID.String(), "")
+			rec := f.do(tt.user, "DELETE", "/projects/"+tt.project.ID.String()+"/tasks/"+task.ID.String(), "")
 			expectStatus(t, rec, tt.want)
 
 			wantLeft := before
 			if tt.want == http.StatusNoContent {
 				wantLeft--
 			}
-			if left := f.taskCount(t, f.project); left != wantLeft {
+			if left := f.taskCount(t, tt.project); left != wantLeft {
 				t.Errorf("%d tasks left, want %d", left, wantLeft)
 			}
 		})
 	}
+
+	t.Run("member, task without creator", func(t *testing.T) {
+		task := f.addTask(t, f.private, uuid.NullUUID{})
+		rec := f.do(f.member, "DELETE", "/projects/"+f.private.ID.String()+"/tasks/"+task.ID.String(), "")
+		expectStatus(t, rec, http.StatusForbidden)
+	})
 }
 
 // A user must not reach a task by naming a project where they have rights.
 func TestDeleteTaskThroughAnotherProject(t *testing.T) {
 	f := newFixture(t)
-	task := f.addTask(t, f.project, uuid.NullUUID{UUID: f.member, Valid: true})
+	task := f.addTask(t, f.private, uuid.NullUUID{UUID: f.member, Valid: true})
 
-	rec := f.do(f.outsider, "DELETE", "/projects/"+f.otherProject.ID.String()+"/tasks/"+task.ID.String(), "")
+	rec := f.do(f.outsider, "DELETE", "/projects/"+f.other.ID.String()+"/tasks/"+task.ID.String(), "")
 	expectStatus(t, rec, http.StatusNotFound)
-	if left := f.taskCount(t, f.project); left != 1 {
+	if left := f.taskCount(t, f.private); left != 1 {
 		t.Errorf("%d tasks left, want 1", left)
-	}
-}
-
-func TestExploreHidesPrivateProjects(t *testing.T) {
-	f := newFixture(t)
-
-	tests := []struct {
-		name string
-		user uuid.UUID
-		want int
-	}{
-		{"member", f.member, 0},
-		{"global admin", f.globalAdmin, 2},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := f.do(tt.user, "GET", "/explore", "")
-			expectStatus(t, rec, http.StatusOK)
-
-			var projects []database.GetExploreProjectsRow
-			if err := json.Unmarshal(rec.Body.Bytes(), &projects); err != nil {
-				t.Fatal(err)
-			}
-			if len(projects) != tt.want {
-				t.Errorf("listed %d projects, want %d", len(projects), tt.want)
-			}
-		})
 	}
 }
 
@@ -404,7 +454,6 @@ func TestSeedAdminNeedsConfiguration(t *testing.T) {
 }
 
 func TestSeedAdminFromConfiguration(t *testing.T) {
-	t.Setenv("JWT_SECRET", "test")
 	api := newTestAPI(t)
 
 	setAdminEnv(t, "boss", "boss@example.com", "long-enough")
@@ -414,8 +463,8 @@ func TestSeedAdminFromConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if user.Role != globalRoleAdmin {
-		t.Errorf("role = %q, want %q", user.Role, globalRoleAdmin)
+	if user.GlobalRole != rbac.GlobalRoleNiteAdmin {
+		t.Errorf("role = %q, want %q", user.GlobalRole, rbac.GlobalRoleNiteAdmin)
 	}
 
 	// A restart with another password must not reset the account.
@@ -430,8 +479,6 @@ func TestSeedAdminFromConfiguration(t *testing.T) {
 }
 
 func TestSeedAdminLocksOldDefaultLogin(t *testing.T) {
-	t.Setenv("JWT_SECRET", "test")
-
 	tests := []struct {
 		name, password string
 		want           int
@@ -448,8 +495,8 @@ func TestSeedAdminLocksOldDefaultLogin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = api.DB.CreateUser(context.Background(), database.CreateUserParams{
-				Username: "admin", Email: "admin@admin.com", PasswordHash: string(hash), Role: globalRoleAdmin,
+			user, err := api.DB.CreateUser(context.Background(), database.CreateUserParams{
+				Username: "admin", Email: "admin@admin.com", PasswordHash: string(hash), GlobalRole: rbac.GlobalRoleNiteAdmin,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -457,11 +504,21 @@ func TestSeedAdminLocksOldDefaultLogin(t *testing.T) {
 			if code := login(api, "admin", tt.password); code != http.StatusOK {
 				t.Fatalf("login before = %d, want 200", code)
 			}
+			token, err := api.Sessions.Create(context.Background(), user.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			api.SeedAdmin()
 
 			if code := login(api, "admin", tt.password); code != tt.want {
 				t.Errorf("login after = %d, want %d", code, tt.want)
+			}
+
+			// A session opened before the lock must end with it.
+			_, err = api.Sessions.Use(context.Background(), token)
+			if ended := errors.Is(err, session.ErrInvalid); ended != (tt.want == http.StatusUnauthorized) {
+				t.Errorf("earlier session ended = %v (%v)", ended, err)
 			}
 		})
 	}

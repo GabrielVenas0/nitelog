@@ -3,6 +3,7 @@ package handler
 import (
 	"backend/env"
 	"backend/internal/database"
+	"backend/internal/rbac"
 	"context"
 	"database/sql"
 	"errors"
@@ -43,7 +44,7 @@ func (api *ApiConfig) SeedAdmin() {
 		Username:     username,
 		Email:        email,
 		PasswordHash: string(hashedPass),
-		Role:         globalRoleAdmin,
+		GlobalRole:   rbac.GlobalRoleNiteAdmin,
 	})
 	if err != nil {
 		log.Printf("Admin não criado: %v", err)
@@ -79,6 +80,9 @@ func (api *ApiConfig) lockDefaultAdmin(ctx context.Context) {
 	if err != nil {
 		log.Printf("Erro ao bloquear o admin padrão: %v", err)
 		return
+	}
+	if err := api.DB.DeleteUserSessions(ctx, user.ID); err != nil {
+		log.Printf("Erro ao encerrar as sessões do admin padrão: %v", err)
 	}
 	log.Println("O login padrão admin/admin foi bloqueado. Se não houver outro admin, defina ADMIN_USERNAME, ADMIN_EMAIL e ADMIN_PASSWORD.")
 }

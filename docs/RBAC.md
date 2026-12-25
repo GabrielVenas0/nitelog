@@ -33,6 +33,8 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | private_project.request_access | DENY | ALLOW | ALLOW |
 | project.override_access | DENY | DENY | ALLOW |
 | audit_reports.read | DENY | DENY | ALLOW |
+| user.approve | DENY | DENY | ALLOW |
+| user.invite | DENY | DENY | ALLOW |
 | user.deactivate | DENY | DENY | ALLOW |
 | user.reactivate | DENY | DENY | ALLOW |
 
@@ -57,7 +59,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | project.delete | DENY | DENY | DENY | ALLOW |
 
 ## Registration
-- Registration is not open: an account needs an approval or an invitation before it can be used.
+- Registration is not open: an account needs an approval or an invitation from a NITE_ADMIN before it can be used.
 - An approved or invited account is global_role=MEMBER.
 - Only a NITE_ADMIN can promote an account to NITE_ADMIN.
 - The first NITE_ADMIN comes from server configuration. No default credentials.
@@ -84,9 +86,6 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 - Each project may configure its own GitHub repository. Without one, no issue is created.
 - With a repository configured, one task = one GitHub issue. Only users allowed to `task.create` can trigger it.
 - A PRIVATE project may only use a private repository.
-
-## Open Questions
-- Who can approve or invite new accounts: only a NITE_ADMIN, or every MEMBER?
 
 ## Out of Scope For Now
 - Microsoft / UNIJORGE sign-in and Microsoft 365 integrations.

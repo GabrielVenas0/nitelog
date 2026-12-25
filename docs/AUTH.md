@@ -17,7 +17,7 @@ valid session -> active account -> role -> permission. Checked in the backend on
 Viewing a PUBLIC project needs no session. A request without one is a guest and gets only what [RBAC.md](RBAC.md) allows guests.
 
 ## Accounts
-- Registering does not log anyone in by itself: the account needs an approval or an invitation first.
+- Registering does not log anyone in by itself: the account needs an approval or an invitation from a NITE_ADMIN first.
 - A deactivated account cannot log in until a NITE_ADMIN reactivates it. Its old sessions stay deleted, so the user logs in again.
 
 ## Passwords and Abuse

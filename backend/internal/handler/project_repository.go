@@ -123,5 +123,9 @@ func issueDescription(project database.Project, task database.Task) string {
 		lines = append(lines, fmt.Sprintf("**Etiqueta:** %s", task.Label.String))
 	}
 
-	return strings.Join(lines, "\n")
+	description := strings.Join(lines, "\n")
+	if task.Description != "" {
+		description += "\n\n" + task.Description
+	}
+	return description
 }

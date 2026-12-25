@@ -140,6 +140,8 @@ func (f *fixture) do(userID uuid.UUID, method, path, body string) *httptest.Resp
 	mux.HandleFunc("GET /projects/{id}", f.api.GetProjectByID)
 	mux.HandleFunc("GET /projects/{project_id}/tasks", f.api.ListProjectTasks)
 	mux.HandleFunc("POST /projects/{project_id}/tasks", f.api.CreateTask)
+	mux.HandleFunc("PUT /projects/{project_id}/tasks/{task_id}", f.api.UpdateTask)
+	mux.HandleFunc("PUT /projects/{project_id}/tasks/{task_id}/status", f.api.UpdateTaskStatus)
 	mux.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", f.api.DeleteTask)
 
 	req := httptest.NewRequest(method, path, strings.NewReader(body))

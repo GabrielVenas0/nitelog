@@ -45,6 +45,11 @@ func (a projectAccess) canCreateTask() bool {
 	return a.isNiteAdmin() || a.hasWriteRole(rbac.ProjectRoleManager, rbac.ProjectRoleMember)
 }
 
+// canUpdateTask covers task.update and task.transition, which the same roles have.
+func (a projectAccess) canUpdateTask() bool {
+	return a.isNiteAdmin() || a.hasWriteRole(rbac.ProjectRoleManager, rbac.ProjectRoleMember)
+}
+
 func (a projectAccess) canDeleteTask(task database.Task) bool {
 	if a.isNiteAdmin() || a.hasWriteRole(rbac.ProjectRoleManager) {
 		return true

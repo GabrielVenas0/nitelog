@@ -100,12 +100,12 @@ func TestCreateTaskSendsIssueToTheProjectRepository(t *testing.T) {
 		}
 
 		const wantURL = "https://github.example/issues/1"
-		var created taskReq
+		var created database.Task
 		if err := json.NewDecoder(w.Body).Decode(&created); err != nil {
 			t.Fatal(err)
 		}
-		if created.IssueURL == nil || *created.IssueURL != wantURL {
-			t.Errorf("issue_url na resposta = %v", created.IssueURL)
+		if created.IssueUrl == nil || *created.IssueUrl != wantURL {
+			t.Errorf("issue_url na resposta = %v", created.IssueUrl)
 		}
 		tasks, err := api.DB.ListProjectTasks(context.Background(), project.ID)
 		if err != nil || len(tasks) != 1 {
@@ -123,10 +123,18 @@ func TestCreateTaskSendsIssueToTheProjectRepository(t *testing.T) {
 }
 
 func TestIssueDescriptionIncludesLabel(t *testing.T) {
-	task := database.Task{Name: "Corrigir login", Status: "Feito"}
+	task := database.Task{Name: "Corrigir login", Status: "Concluído"}
 	task.Label.String, task.Label.Valid = "bug", true
 
 	if got := issueDescription(database.Project{Name: "Projeto A"}, task); !strings.HasSuffix(got, "\n**Etiqueta:** bug") {
+		t.Errorf("descrição = %q", got)
+	}
+}
+
+func TestIssueDescriptionIncludesTaskDescription(t *testing.T) {
+	task := database.Task{Name: "Corrigir login", Status: "Não iniciado", Description: "Falha no Safari."}
+
+	if got := issueDescription(database.Project{Name: "Projeto A"}, task); !strings.HasSuffix(got, "**Status:** Não iniciado\n\nFalha no Safari.") {
 		t.Errorf("descrição = %q", got)
 	}
 }

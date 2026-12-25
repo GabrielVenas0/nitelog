@@ -48,3 +48,13 @@ export const notify = ({
     status,
     from,
   })
+
+/** Tells the person that an action failed. */
+export const notifyError = (description: string) =>
+  notify({
+    id: Date.now(),
+    status: 'ERROR',
+    description,
+    direction: 'RIGHT',
+    duration_ms: 5000,
+  })

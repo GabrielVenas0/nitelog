@@ -3,54 +3,62 @@ package github
 import (
 	"backend/env"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 )
 
 type Client struct {
 	token      string
 	owner      string
+	baseURL    string
 	httpClient *http.Client
 }
 
 func newClient() *Client {
 	return &Client{
-		token: env.Require("GITHUB_TOKEN"),
-		owner: env.Require("GITHUB_OWNER"),
-		httpClient: &http.Client {
+		token:   env.Get("GITHUB_TOKEN", ""),
+		owner:   env.Get("GITHUB_OWNER", ""),
+		baseURL: "https://api.github.com",
+		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
 	}
 }
 
 type IssueRequest struct {
-	Title string `json:"title"`
-	Body string `json:"body"`
+	Title  string   `json:"title"`
+	Body   string   `json:"body"`
 	Labels []string `json:"labels"`
 }
 
 type IssueResponse struct {
 	HTMLURL string `json:"html_url"`
-	Number int `json:"number"`
+	Number  int    `json:"number"`
 }
 
-func (c *Client) PostIssue(repoName string, reqBody IssueRequest) (*IssueResponse, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues", c.owner, repoName)
-	fmt.Print(url)
+func (c *Client) PostIssue(ctx context.Context, repoName string, reqBody IssueRequest) (*IssueResponse, error) {
+	if c.token == "" || c.owner == "" {
+		return nil, errors.New("GITHUB_TOKEN e GITHUB_OWNER precisam estar configurados")
+	}
+
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/issues", c.baseURL, url.PathEscape(c.owner), url.PathEscape(repoName))
 
 	jsonPayload, err := json.Marshal(reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("Failed Marshal Payload: %w", err)
 	}
 
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonPayload))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewBuffer(jsonPayload))
 	if err != nil {
 		return nil, fmt.Errorf("Failed Http Request: %w", err)
 	}
 
-	req.Header.Set("Authorization", "Bearer " + c.token)
+	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "NitelogBot")

@@ -18,7 +18,13 @@ export async function GetProjectById(project_id: string): Promise<Project> {
   return response.data
 }
 
-export async function CreateProjectApi(name: string): Promise<Project> {
-  const response = await api.post<Project>('/projects', { name })
+export async function CreateProjectApi(
+  name: string,
+  githubRepo: string | null,
+): Promise<Project> {
+  const response = await api.post<Project>('/projects', {
+    name,
+    github_repo: githubRepo,
+  })
   return response.data
 }

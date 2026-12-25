@@ -55,8 +55,9 @@ export function CreateModal() {
     if (itemType === 'project') {
       const name = formData.get('projectname')
       if (name == null) return
+      const githubRepo = String(formData.get('githubrepo') ?? '').trim()
       try {
-        await CreateProjectApi(String(name))
+        await CreateProjectApi(String(name), githubRepo || null)
         navigate('/projects')
       } catch (error) {
         console.error('[CreateProject] Erro no CreateModal: ', error)
@@ -65,7 +66,7 @@ export function CreateModal() {
       const projectId = formData.get('project') as string
       const name = formData.get('taskname')
       try {
-        await CreateTaskApi(projectId, name)
+        await CreateTaskApi(projectId, String(name))
         closeModal()
       } catch (error) {
         console.error('[CreateTask] Erro no CreateModal', error)
@@ -111,12 +112,20 @@ export function CreateModal() {
           </Select>
 
           {itemType === 'project' ? (
-            <Input
-              name='projectname'
-              label='Nome do Projeto'
-              placeholder='Ex: Sotero SOS'
-              required
-            />
+            <div className='flex flex-col gap-5'>
+              <Input
+                name='projectname'
+                label='Nome do Projeto'
+                placeholder='Ex: Sotero SOS'
+                required
+              />
+              <Input
+                name='githubrepo'
+                label='Repositório do GitHub (opcional)'
+                placeholder='Ex: sotero-sos'
+                maxLength={100}
+              />
+            </div>
           ) : (
             <div className='flex flex-col gap-5'>
               <Select name='project' label='Vincular ao Projeto' required>

@@ -11,7 +11,8 @@ import (
 )
 
 type projectReq struct {
-	Name string `json:"name"`
+	Name       string  `json:"name"`
+	GithubRepo *string `json:"github_repo"`
 }
 
 func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +44,16 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := qtx.CreateProject(r.Context(), req.Name)
+	githubRepo, err := normalizeGithubRepo(req.GithubRepo)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	project, err := qtx.CreateProject(r.Context(), database.CreateProjectParams{
+		Name:       req.Name,
+		GithubRepo: githubRepo,
+	})
 	if err != nil {
 		if pqErr, ok := err.(*pq.Error); ok {
 			if pqErr.Code == "23505" {
@@ -84,7 +94,8 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res := projectReq{
-		Name: project.Name,
+		Name:       project.Name,
+		GithubRepo: project.GithubRepo,
 	}
 
 	w.WriteHeader(http.StatusCreated)

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/middleware"
 	"backend/internal/utils"
 	"context"
 	"encoding/json"
@@ -109,7 +110,7 @@ func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 		Role:     user.Role,
 	}
 
-	json.NewEncoder(w).Encode(res)
+	_ = json.NewEncoder(w).Encode(res)
 }
 
 func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +157,7 @@ func Logout(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (api *ApiConfig) GetMe(w http.ResponseWriter, r *http.Request) {
-	userID, ok := r.Context().Value("userID").(string)
+	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return
@@ -183,5 +184,5 @@ func (api *ApiConfig) GetMe(w http.ResponseWriter, r *http.Request) {
 		Role:     user.Role,
 	}
 
-	json.NewEncoder(w).Encode(res)
+	_ = json.NewEncoder(w).Encode(res)
 }

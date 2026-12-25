@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/middleware"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -23,7 +24,7 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Erro ao iniciar a transação")
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	qtx := api.DB.WithTx(tx)
 
@@ -55,7 +56,7 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, ok := r.Context().Value("userID").(string)
+	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return
@@ -99,7 +100,7 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 func (api *ApiConfig) GetExploreProjects(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	userID, ok := r.Context().Value("userID").(string)
+	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return
@@ -129,7 +130,7 @@ func (api *ApiConfig) GetExploreProjects(w http.ResponseWriter, r *http.Request)
 func (api *ApiConfig) GetMyProjects(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	userID, ok := r.Context().Value("userID").(string)
+	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return

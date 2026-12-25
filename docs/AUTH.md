@@ -14,6 +14,12 @@ Server-side sessions replace JWT, so that logout and account deactivation take e
 ## Request Order
 valid session -> active account -> role -> permission. Checked in the backend on every request.
 
+Viewing a PUBLIC project needs no session. A request without one is a guest and gets only what [RBAC.md](RBAC.md) allows guests.
+
+## Accounts
+- Registering does not log anyone in by itself: the account needs an approval or an invitation first.
+- A deactivated account cannot log in until a NITE_ADMIN reactivates it. Its old sessions stay deleted, so the user logs in again.
+
 ## Passwords and Abuse
 - bcrypt; minimum 8 characters.
 - Rate limit on login and registration.
@@ -26,6 +32,8 @@ valid session -> active account -> role -> permission. Checked in the backend on
 
 ## Schema (step 1)
 Migrations with `goose`, in `backend/sql/schema`, applied when the API starts. No real data existed, so the database is recreated from scratch.
+
+This is the schema as merged. It still has `GUEST` as a `global_role` and as its default, which the rules in [RBAC.md](RBAC.md) no longer allow. A later migration has to remove it.
 
 | Table | Change |
 | --- | --- |

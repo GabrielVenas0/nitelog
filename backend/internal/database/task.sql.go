@@ -12,19 +12,25 @@ import (
 )
 
 const createTask = `-- name: CreateTask :one
-INSERT INTO tasks (name, project_id, creator_id)
-VALUES ($1, $2, $3)
-RETURNING id, name, project_id, creator_id, status, label, created_at, updated_at
+INSERT INTO tasks (name, description, project_id, creator_id)
+VALUES ($1, $2, $3, $4)
+RETURNING id, name, project_id, creator_id, status, label, created_at, updated_at, description
 `
 
 type CreateTaskParams struct {
-	Name      string        `json:"name"`
-	ProjectID uuid.UUID     `json:"project_id"`
-	CreatorID uuid.NullUUID `json:"creator_id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	ProjectID   uuid.UUID     `json:"project_id"`
+	CreatorID   uuid.NullUUID `json:"creator_id"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, error) {
-	row := q.db.QueryRowContext(ctx, createTask, arg.Name, arg.ProjectID, arg.CreatorID)
+	row := q.db.QueryRowContext(ctx, createTask,
+		arg.Name,
+		arg.Description,
+		arg.ProjectID,
+		arg.CreatorID,
+	)
 	var i Task
 	err := row.Scan(
 		&i.ID,
@@ -35,6 +41,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.Label,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Description,
 	)
 	return i, err
 }
@@ -55,7 +62,7 @@ func (q *Queries) DeleteProjectTask(ctx context.Context, arg DeleteProjectTaskPa
 }
 
 const getProjectTask = `-- name: GetProjectTask :one
-SELECT id, name, project_id, creator_id, status, label, created_at, updated_at
+SELECT id, name, project_id, creator_id, status, label, created_at, updated_at, description
 FROM tasks
 WHERE id = $1 AND project_id = $2
 `
@@ -77,14 +84,16 @@ func (q *Queries) GetProjectTask(ctx context.Context, arg GetProjectTaskParams) 
 		&i.Label,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Description,
 	)
 	return i, err
 }
 
 const listProjectTasks = `-- name: ListProjectTasks :many
-SELECT id, name, project_id, creator_id, status, label, created_at, updated_at
+SELECT id, name, project_id, creator_id, status, label, created_at, updated_at, description
 FROM tasks
 WHERE project_id = $1
+ORDER BY created_at, id
 `
 
 func (q *Queries) ListProjectTasks(ctx context.Context, projectID uuid.UUID) ([]Task, error) {
@@ -105,6 +114,7 @@ func (q *Queries) ListProjectTasks(ctx context.Context, projectID uuid.UUID) ([]
 			&i.Label,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Description,
 		); err != nil {
 			return nil, err
 		}
@@ -117,4 +127,70 @@ func (q *Queries) ListProjectTasks(ctx context.Context, projectID uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateProjectTask = `-- name: UpdateProjectTask :one
+UPDATE tasks
+SET name = $3, description = $4, updated_at = NOW()
+WHERE id = $1 AND project_id = $2
+RETURNING id, name, project_id, creator_id, status, label, created_at, updated_at, description
+`
+
+type UpdateProjectTaskParams struct {
+	ID          uuid.UUID `json:"id"`
+	ProjectID   uuid.UUID `json:"project_id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+}
+
+func (q *Queries) UpdateProjectTask(ctx context.Context, arg UpdateProjectTaskParams) (Task, error) {
+	row := q.db.QueryRowContext(ctx, updateProjectTask,
+		arg.ID,
+		arg.ProjectID,
+		arg.Name,
+		arg.Description,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ProjectID,
+		&i.CreatorID,
+		&i.Status,
+		&i.Label,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Description,
+	)
+	return i, err
+}
+
+const updateProjectTaskStatus = `-- name: UpdateProjectTaskStatus :one
+UPDATE tasks
+SET status = $3, updated_at = NOW()
+WHERE id = $1 AND project_id = $2
+RETURNING id, name, project_id, creator_id, status, label, created_at, updated_at, description
+`
+
+type UpdateProjectTaskStatusParams struct {
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"project_id"`
+	Status    string    `json:"status"`
+}
+
+func (q *Queries) UpdateProjectTaskStatus(ctx context.Context, arg UpdateProjectTaskStatusParams) (Task, error) {
+	row := q.db.QueryRowContext(ctx, updateProjectTaskStatus, arg.ID, arg.ProjectID, arg.Status)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ProjectID,
+		&i.CreatorID,
+		&i.Status,
+		&i.Label,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Description,
+	)
+	return i, err
 }

@@ -105,10 +105,18 @@ func TestCreateTaskSendsIssueToTheProjectRepository(t *testing.T) {
 }
 
 func TestIssueDescriptionIncludesLabel(t *testing.T) {
-	task := database.Task{Name: "Corrigir login", Status: "Feito"}
+	task := database.Task{Name: "Corrigir login", Status: "Concluído"}
 	task.Label.String, task.Label.Valid = "bug", true
 
 	if got := issueDescription(database.Project{Name: "Projeto A"}, task); !strings.HasSuffix(got, "\n**Etiqueta:** bug") {
+		t.Errorf("descrição = %q", got)
+	}
+}
+
+func TestIssueDescriptionIncludesTaskDescription(t *testing.T) {
+	task := database.Task{Name: "Corrigir login", Status: "Não iniciado", Description: "Falha no Safari."}
+
+	if got := issueDescription(database.Project{Name: "Projeto A"}, task); !strings.HasSuffix(got, "**Status:** Não iniciado\n\nFalha no Safari.") {
 		t.Errorf("descrição = %q", got)
 	}
 }

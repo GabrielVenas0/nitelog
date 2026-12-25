@@ -65,6 +65,7 @@ func TestSchemaRules(t *testing.T) {
 		{"unknown project role", `UPDATE projects_members SET role = 'admin'`, check},
 		{"unknown membership status", `UPDATE projects_members SET status = 'BANNED'`, check},
 		{"duplicate project name", `INSERT INTO projects (name) VALUES ('site')`, unique},
+		{"unknown task status", `INSERT INTO tasks (name, project_id, status) SELECT 'x', id, 'Feito' FROM projects`, check},
 		{"deleting a user with history", `DELETE FROM users`, foreignKey},
 	}
 	for _, tc := range rejected {

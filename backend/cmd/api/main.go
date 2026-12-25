@@ -29,7 +29,7 @@ func main() {
 		Sessions: session.NewStore(queries),
 	}
 
-	api.SeedUsers()
+	api.SeedAdmin()
 
 	requireAuth := middleware.NewAuthMiddleware(api.Sessions)
 

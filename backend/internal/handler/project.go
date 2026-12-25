@@ -19,6 +19,15 @@ type projectReq struct {
 func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	user, ok := api.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if !canCreateProject(user.GlobalRole) {
+		respondWithError(w, http.StatusForbidden, "Você não tem permissão para criar projetos.")
+		return
+	}
+
 	var req projectReq
 
 	tx, err := api.SqlDB.BeginTx(r.Context(), nil)
@@ -57,21 +66,9 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
-	if !ok {
-		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
-		return
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o userUUID")
-		return
-	}
-
 	err = qtx.AddProjectMember(r.Context(), database.AddProjectMemberParams{
 		ProjectID: project.ID,
-		UserID:    userUUID,
+		UserID:    user.ID,
 		Role:      rbac.ProjectRoleManager,
 		Status:    rbac.MembershipActive,
 	})
@@ -162,15 +159,12 @@ func (api *ApiConfig) GetMyProjects(w http.ResponseWriter, r *http.Request) {
 func (api *ApiConfig) GetProjectByID(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	projectID := r.PathValue("id")
-
-	projectUUID, err := uuid.Parse(projectID)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Erro ao gerar o projectUUID")
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("id"))
+	if !ok {
 		return
 	}
 
-	project, err := api.DB.GetProjectById(r.Context(), projectUUID)
+	project, err := api.DB.GetProjectById(r.Context(), access.projectID)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Erro ao buscar o projeto")
 		return

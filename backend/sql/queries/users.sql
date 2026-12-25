@@ -13,7 +13,12 @@ SELECT id, username, email, password_hash, role
 FROM users
 WHERE username = $1;
 
--- name: SeedUser :exec
+-- name: UpdateUserPasswordHash :exec
+UPDATE users
+SET password_hash = $2, updated_at = NOW()
+WHERE id = $1;
+
+-- name: SeedUser :execrows
 INSERT INTO users (username, email, password_hash, role)
 VALUES($1, $2, $3, $4)
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;

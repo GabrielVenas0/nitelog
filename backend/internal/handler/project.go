@@ -70,7 +70,7 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 	err = qtx.AddProjectMember(r.Context(), database.AddProjectMemberParams{
 		ProjectID: project.ID,
 		UserID:    userUUID,
-		Role:      "admin",
+		Role:      projectRoleAdmin,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao adicionar um admin ao projeto")
@@ -108,6 +108,20 @@ func (api *ApiConfig) GetExploreProjects(w http.ResponseWriter, r *http.Request)
 	userUUID, err := uuid.Parse(userID)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o userUUID")
+		return
+	}
+
+	user, err := api.DB.GetUserByID(r.Context(), userUUID)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Usuário não encontrado")
+		return
+	}
+
+	// Every project is PRIVATE until the schema has a visibility column, and
+	// private projects are not listed to non-members (docs/RBAC.md).
+	if user.Role != globalRoleAdmin {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("[]"))
 		return
 	}
 
@@ -159,15 +173,12 @@ func (api *ApiConfig) GetMyProjects(w http.ResponseWriter, r *http.Request) {
 func (api *ApiConfig) GetProjectByID(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	projectID := r.PathValue("id")
-
-	projectUUID, err := uuid.Parse(projectID)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Erro ao gerar o projectUUID")
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("id"))
+	if !ok {
 		return
 	}
 
-	project, err := api.DB.GetProjectById(r.Context(), projectUUID)
+	project, err := api.DB.GetProjectById(r.Context(), access.projectID)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Erro ao buscar o projeto")
 		return

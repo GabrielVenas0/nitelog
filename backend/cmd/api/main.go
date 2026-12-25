@@ -21,7 +21,7 @@ func main() {
 		SqlDB: db,
 	}
 
-	api.SeedUsers()
+	api.SeedAdmin()
 
 	router := http.NewServeMux()
 

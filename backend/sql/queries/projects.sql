@@ -12,6 +12,13 @@ SELECT id, name, created_at, updated_at
 FROM projects
 WHERE id = $1 LIMIT 1;
 
+-- name: GetProjectAccess :one
+SELECT u.role AS global_role, pm.role AS project_role
+FROM users u
+INNER JOIN projects p ON p.id = sqlc.arg(project_id)
+LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+WHERE u.id = sqlc.arg(user_id);
+
 -- name: GetMyProjects :many
 SELECT p.id, p.name, p.created_at, p.updated_at
 FROM projects p

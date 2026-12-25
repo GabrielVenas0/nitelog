@@ -13,6 +13,7 @@ export interface Task {
   creator_id: string | null
   status: string
   label: string | null
+  issue_url: string | null
   created_at: string
   updated_at: string
 }

@@ -3,6 +3,7 @@ import { NotFound } from '@/pages'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import EllipsisMenu, { type MenuItem } from './EllipsisMenu'
+import { IssueLink } from './IssueLink'
 
 export const Kanban = () => {
   const { id } = useParams<{ id: string }>()
@@ -73,6 +74,7 @@ export const Kanban = () => {
                 <span className='text-xs font-medium text-(--textMuted)'>
                   {t.status}
                 </span>
+                <IssueLink url={t.issue_url} />
               </div>
 
               <EllipsisMenu items={taskActions} />

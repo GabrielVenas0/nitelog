@@ -14,7 +14,7 @@ import (
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (name, project_id, creator_id)
 VALUES ($1, $2, $3)
-RETURNING id, name, project_id, creator_id, status, label, created_at, updated_at
+RETURNING id, name, project_id, creator_id, status, label, created_at, updated_at, issue_url
 `
 
 type CreateTaskParams struct {
@@ -35,6 +35,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.Label,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueUrl,
 	)
 	return i, err
 }
@@ -55,7 +56,7 @@ func (q *Queries) DeleteProjectTask(ctx context.Context, arg DeleteProjectTaskPa
 }
 
 const getProjectTask = `-- name: GetProjectTask :one
-SELECT id, name, project_id, creator_id, status, label, created_at, updated_at
+SELECT id, name, project_id, creator_id, status, label, created_at, updated_at, issue_url
 FROM tasks
 WHERE id = $1 AND project_id = $2
 `
@@ -77,12 +78,13 @@ func (q *Queries) GetProjectTask(ctx context.Context, arg GetProjectTaskParams) 
 		&i.Label,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IssueUrl,
 	)
 	return i, err
 }
 
 const listProjectTasks = `-- name: ListProjectTasks :many
-SELECT id, name, project_id, creator_id, status, label, created_at, updated_at
+SELECT id, name, project_id, creator_id, status, label, created_at, updated_at, issue_url
 FROM tasks
 WHERE project_id = $1
 `
@@ -105,6 +107,7 @@ func (q *Queries) ListProjectTasks(ctx context.Context, projectID uuid.UUID) ([]
 			&i.Label,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.IssueUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -117,4 +120,20 @@ func (q *Queries) ListProjectTasks(ctx context.Context, projectID uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const setTaskIssueURL = `-- name: SetTaskIssueURL :exec
+UPDATE tasks
+SET issue_url = $2
+WHERE id = $1
+`
+
+type SetTaskIssueURLParams struct {
+	ID       uuid.UUID `json:"id"`
+	IssueUrl *string   `json:"issue_url"`
+}
+
+func (q *Queries) SetTaskIssueURL(ctx context.Context, arg SetTaskIssueURLParams) error {
+	_, err := q.db.ExecContext(ctx, setTaskIssueURL, arg.ID, arg.IssueUrl)
+	return err
 }

@@ -85,7 +85,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 
 ## Integrations
 - Each project may configure its own GitHub repository. Without one, no issue is created.
-- With a repository configured, one task = one GitHub issue. Only users allowed to `task.create` can trigger it.
+- With a repository configured, one task = one GitHub issue. Only users allowed to `task.create` can trigger it. The task keeps a link to its issue.
 - A PRIVATE project may only use a private repository.
 
 ## Out of Scope For Now

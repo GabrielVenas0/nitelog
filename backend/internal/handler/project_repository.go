@@ -80,29 +80,37 @@ func (api *ApiConfig) UpdateProjectRepository(w http.ResponseWriter, r *http.Req
 	}
 }
 
-// syncTaskIssue cria a issue da tarefa no repositório do projeto dela.
+// syncTaskIssue cria a issue da tarefa no repositório do projeto dela, salva o
+// link na tarefa e o devolve. Devolve nil quando nenhuma issue foi criada.
 // A tarefa já foi salva, então uma falha aqui é registrada e não desfaz a criação.
-func (api *ApiConfig) syncTaskIssue(ctx context.Context, task database.Task) {
+func (api *ApiConfig) syncTaskIssue(ctx context.Context, task database.Task) *string {
 	// Se o cliente desconectar agora, a issue ainda precisa ser criada.
 	ctx = context.WithoutCancel(ctx)
 
 	project, err := api.DB.GetProjectById(ctx, task.ProjectID)
 	if err != nil {
 		log.Printf("[syncTaskIssue] Erro ao buscar o projeto da tarefa %s: %v", task.ID, err)
-		return
+		return nil
 	}
 
 	if project.GithubRepo == nil || *project.GithubRepo == "" {
-		return
+		return nil
 	}
 
 	issueURL, err := api.Issues.GitHubTaskSync(ctx, *project.GithubRepo, task.Name, issueDescription(project, task))
 	if err != nil {
 		log.Printf("[syncTaskIssue] Não foi possível criar a issue da tarefa %s: %v", task.ID, err)
-		return
+		return nil
 	}
 
 	log.Printf("[syncTaskIssue] Issue da tarefa %s criada: %s", task.ID, issueURL)
+
+	err = api.DB.SetTaskIssueURL(ctx, database.SetTaskIssueURLParams{ID: task.ID, IssueUrl: &issueURL})
+	if err != nil {
+		log.Printf("[syncTaskIssue] Erro ao salvar o link da issue na tarefa %s: %v", task.ID, err)
+	}
+
+	return &issueURL
 }
 
 func issueDescription(project database.Project, task database.Task) string {

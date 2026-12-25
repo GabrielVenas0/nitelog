@@ -32,9 +32,10 @@ func (f *fakeIssues) GitHubTaskSync(_ context.Context, repo, title, description 
 // newIssueAPI devolve uma API com banco próprio que registra as issues em vez de chamar o GitHub.
 func newIssueAPI(t *testing.T) (*ApiConfig, *fakeIssues) {
 	t.Helper()
-	db := dbtest.New(t)
+	api := newTestAPI(t)
 	issues := &fakeIssues{}
-	return &ApiConfig{DB: database.New(db), SqlDB: db, Issues: issues}, issues
+	api.Issues = issues
+	return api, issues
 }
 
 func addIssueUser(t *testing.T, api *ApiConfig, name, globalRole string) uuid.UUID {
@@ -200,7 +201,7 @@ func TestUpdateProjectRepositoryAccess(t *testing.T) {
 		"gerente que saiu":    {"MEMBER", "PROJECT_MANAGER", "LEFT", http.StatusNotFound},
 		"gerente removido":    {"MEMBER", "PROJECT_MANAGER", "REMOVED", http.StatusNotFound},
 		"gerente convidado":   {"MEMBER", "PROJECT_MANAGER", "INVITED", http.StatusNotFound},
-		"membro ativo":        {"MEMBER", "MEMBER", "ACTIVE", http.StatusNotFound},
+		"membro ativo":        {"MEMBER", "MEMBER", "ACTIVE", http.StatusForbidden},
 		"membro sem vínculo":  {"MEMBER", "", "", http.StatusNotFound},
 		"GUEST global gestor": {"GUEST", "PROJECT_MANAGER", "ACTIVE", http.StatusNotFound},
 	} {

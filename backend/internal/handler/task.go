@@ -3,8 +3,9 @@ package handler
 import (
 	// "backend/internal/models"
 	"backend/internal/database"
-	"backend/internal/middleware"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 
@@ -23,29 +24,17 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 	var req taskReq
 
-	projectID := r.PathValue("project_id")
-
-	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("project_id"))
 	if !ok {
-		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return
 	}
 
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o userUUID")
+	if !access.canCreateTask() {
+		respondWithError(w, http.StatusForbidden, "Você não tem permissão para criar tarefas neste projeto.")
 		return
 	}
 
-	userNullUUID := uuid.NullUUID{UUID: userUUID, Valid: true}
-
-	projectUUID, err := uuid.Parse(projectID)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o projectUUID")
-		return
-	}
-
-	err = json.NewDecoder(r.Body).Decode(&req)
+	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -63,8 +52,8 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 	params := database.CreateTaskParams{
 		Name:      req.Name,
-		ProjectID: projectUUID,
-		CreatorID: userNullUUID,
+		ProjectID: access.projectID,
+		CreatorID: uuid.NullUUID{UUID: access.userID, Valid: true},
 	}
 
 	task, err := api.DB.CreateTask(r.Context(), params)
@@ -93,15 +82,12 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 func (api *ApiConfig) ListProjectTasks(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	projectId := r.PathValue("project_id")
-
-	projectUUID, err := uuid.Parse(projectId)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o projectUUID")
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("project_id"))
+	if !ok {
 		return
 	}
 
-	tasks, err := api.DB.ListProjectTasks(r.Context(), projectUUID)
+	tasks, err := api.DB.ListProjectTasks(r.Context(), access.projectID)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Erro ao buscar as tarefas")
 		return
@@ -119,31 +105,39 @@ func (api *ApiConfig) ListProjectTasks(w http.ResponseWriter, r *http.Request) {
 func (api *ApiConfig) DeleteTask(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	taskID := r.PathValue("task_id")
-	// projectID := r.PathValue("project_id")
-	// userID, ok := r.Context().Value(middleware.UserIDKey).(string)
-	// if !ok {
-	// 	respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
-  //   return
-	// }
-
-	taskUUID, err := uuid.Parse(taskID)
-	if err != nil {
-			respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o projectUUID")
-			return
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("project_id"))
+	if !ok {
+		return
 	}
-	// projectUUID, err := uuid.Parse(projectID)
-	// if err != nil {
-	// 		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o projectUUID")
-	// 		return
-	// }
-	// userUUID, err := uuid.Parse(userID)
-	// if err != nil {
-	// 		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o projectUUID")
-	// 		return
-	// }
 
-	err = api.DB.DeleteTaskById(r.Context(), taskUUID)
+	taskUUID, err := uuid.Parse(r.PathValue("task_id"))
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "ID de tarefa inválido.")
+		return
+	}
+
+	task, err := api.DB.GetProjectTask(r.Context(), database.GetProjectTaskParams{
+		ID:        taskUUID,
+		ProjectID: access.projectID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		respondWithError(w, http.StatusNotFound, "Tarefa não encontrada.")
+		return
+	}
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Erro ao buscar a tarefa.")
+		return
+	}
+
+	if !access.canDeleteTask(task) {
+		respondWithError(w, http.StatusForbidden, "Você não tem permissão para excluir esta tarefa.")
+		return
+	}
+
+	err = api.DB.DeleteProjectTask(r.Context(), database.DeleteProjectTaskParams{
+		ID:        task.ID,
+		ProjectID: access.projectID,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao deletar a tarefa.")
 		return

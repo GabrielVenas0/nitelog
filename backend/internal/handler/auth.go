@@ -5,7 +5,6 @@ import (
 	"backend/internal/middleware"
 	"backend/internal/rbac"
 	"backend/internal/utils"
-	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -26,29 +25,6 @@ type userRes struct {
 	Username   string `json:"username"`
 	Email      string `json:"email"`
 	GlobalRole string `json:"global_role"`
-}
-
-func (api *ApiConfig) SeedUsers() {
-	hashedPass, err := bcrypt.GenerateFromPassword([]byte("admin"), bcrypt.DefaultCost)
-	if err != nil {
-		log.Printf("failed to generate bcrypt from password.")
-		return
-	}
-
-	params := database.SeedUserParams{
-		Username:     "admin",
-		Email:        "admin@admin.com",
-		PasswordHash: string(hashedPass),
-		GlobalRole:   rbac.GlobalRoleNiteAdmin,
-	}
-
-	ctx := context.Background()
-
-	err = api.DB.SeedUser(ctx, params)
-	if err != nil {
-		log.Printf("failed to seed user: %v.", err)
-		return
-	}
 }
 
 func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {

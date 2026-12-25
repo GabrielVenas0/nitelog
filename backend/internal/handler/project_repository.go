@@ -2,9 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
-	"backend/internal/middleware"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,8 +10,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
 var githubRepoPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
@@ -46,21 +42,13 @@ type projectRepositoryReq struct {
 func (api *ApiConfig) UpdateProjectRepository(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("id"))
 	if !ok {
-		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return
 	}
 
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar o userUUID")
-		return
-	}
-
-	projectUUID, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Erro ao gerar o projectUUID")
+	if !access.canUpdateSettings() {
+		respondWithError(w, http.StatusForbidden, "Você não tem permissão para alterar este projeto.")
 		return
 	}
 
@@ -77,14 +65,9 @@ func (api *ApiConfig) UpdateProjectRepository(w http.ResponseWriter, r *http.Req
 	}
 
 	project, err := api.DB.UpdateProjectGithubRepo(r.Context(), database.UpdateProjectGithubRepoParams{
+		ID:         access.projectID,
 		GithubRepo: githubRepo,
-		ProjectID:  projectUUID,
-		UserID:     userUUID,
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		respondWithError(w, http.StatusNotFound, "Projeto não encontrado ou sem permissão para alterá-lo.")
-		return
-	}
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao salvar o repositório do projeto.")
 		return

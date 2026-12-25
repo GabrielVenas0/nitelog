@@ -3,9 +3,14 @@ INSERT INTO tasks (name, project_id, creator_id)
 VALUES ($1, $2, $3)
 RETURNING *;
 
--- name: DeleteTaskById :exec
-DELETE FROM tasks 
-WHERE id = $1;
+-- name: GetProjectTask :one
+SELECT *
+FROM tasks
+WHERE id = $1 AND project_id = $2;
+
+-- name: DeleteProjectTask :exec
+DELETE FROM tasks
+WHERE id = $1 AND project_id = $2;
 
 -- name: ListProjectTasks :many
 SELECT *

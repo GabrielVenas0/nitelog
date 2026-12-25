@@ -31,7 +31,7 @@ func main() {
 		Issues:   github.NewService(),
 	}
 
-	api.SeedUsers()
+	api.SeedAdmin()
 
 	requireAuth := middleware.NewAuthMiddleware(api.Sessions)
 

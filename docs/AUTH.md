@@ -9,10 +9,16 @@ Server-side sessions replace JWT, so that logout and account deactivation take e
 - Cookie with a random opaque token (32 bytes): `HttpOnly`, `Secure` (production), `SameSite=Lax`.
 - The database stores only the SHA-256 hash of the token.
 - Expires after 24 h without use, and always after 7 days.
-- Logout deletes the current session. Deactivation deletes all sessions of the user.
+- Logout deletes the current session. Deactivation (for example, when someone leaves NITe) deletes all sessions of the user.
 
 ## Request Order
 valid session -> active account -> role -> permission. Checked in the backend on every request.
+
+Viewing a PUBLIC project needs no session. A request without one is a guest and gets only what [RBAC.md](RBAC.md) allows guests.
+
+## Accounts
+- Registering does not log anyone in by itself: the account needs an approval or an invitation from a NITE_ADMIN first.
+- A deactivated account cannot log in until a NITE_ADMIN reactivates it. Its old sessions stay deleted, so the user logs in again.
 
 ## Passwords and Abuse
 - bcrypt; minimum 8 characters.
@@ -26,6 +32,8 @@ valid session -> active account -> role -> permission. Checked in the backend on
 
 ## Schema (step 1)
 Migrations with `goose`, in `backend/sql/schema`, applied when the API starts. No real data existed, so the database is recreated from scratch.
+
+This is the schema as merged. It still has `GUEST` as a `global_role` and as its default, which the rules in [RBAC.md](RBAC.md) no longer allow. A later migration has to remove it.
 
 | Table | Change |
 | --- | --- |

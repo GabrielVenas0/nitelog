@@ -4,6 +4,7 @@ import (
 	// "backend/internal/models"
 	"backend/internal/database"
 	"backend/internal/github"
+	"backend/internal/middleware"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -26,7 +27,7 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 	projectID := r.PathValue("project_id")
 
-	userID, ok := r.Context().Value("userID").(string)
+	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return
@@ -131,7 +132,7 @@ func (api *ApiConfig) DeleteTask(w http.ResponseWriter, r *http.Request) {
 
 	taskID := r.PathValue("task_id")
 	// projectID := r.PathValue("project_id")
-	// userID, ok := r.Context().Value("userID").(string)
+	// userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	// if !ok {
 	// 	respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
   //   return

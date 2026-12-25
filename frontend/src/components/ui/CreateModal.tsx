@@ -108,7 +108,9 @@ export function CreateModal() {
             required
           >
             <option value='task'>Tarefa</option>
-            {user?.role === 'Admin' && <option value='project'>Projeto</option>}
+            {user?.global_role === 'NITE_ADMIN' && (
+              <option value='project'>Projeto</option>
+            )}
           </Select>
 
           {itemType === 'project' ? (

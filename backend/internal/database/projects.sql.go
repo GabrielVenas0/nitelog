@@ -13,25 +13,31 @@ import (
 )
 
 const addProjectMember = `-- name: AddProjectMember :exec
-INSERT INTO projects_members (project_id, user_id, role)
-VALUES ($1, $2, $3)
+INSERT INTO projects_members (project_id, user_id, role, status)
+VALUES ($1, $2, $3, $4)
 `
 
 type AddProjectMemberParams struct {
 	ProjectID uuid.UUID `json:"project_id"`
 	UserID    uuid.UUID `json:"user_id"`
 	Role      string    `json:"role"`
+	Status    string    `json:"status"`
 }
 
 func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberParams) error {
-	_, err := q.db.ExecContext(ctx, addProjectMember, arg.ProjectID, arg.UserID, arg.Role)
+	_, err := q.db.ExecContext(ctx, addProjectMember,
+		arg.ProjectID,
+		arg.UserID,
+		arg.Role,
+		arg.Status,
+	)
 	return err
 }
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (name)
 VALUES ($1)
-RETURNING id, name, created_at, updated_at
+RETURNING id, name, visibility, github_repo, created_at, updated_at
 `
 
 func (q *Queries) CreateProject(ctx context.Context, name string) (Project, error) {
@@ -40,6 +46,8 @@ func (q *Queries) CreateProject(ctx context.Context, name string) (Project, erro
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -94,15 +102,22 @@ WHERE pm.user_id = $1
 ORDER BY p.name ASC
 `
 
-func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]Project, error) {
+type GetMyProjectsRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]GetMyProjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, getMyProjects, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Project
+	var items []GetMyProjectsRow
 	for rows.Next() {
-		var i Project
+		var i GetMyProjectsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -128,9 +143,16 @@ FROM projects
 WHERE id = $1 LIMIT 1
 `
 
-func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (Project, error) {
+type GetProjectByIdRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (GetProjectByIdRow, error) {
 	row := q.db.QueryRowContext(ctx, getProjectById, id)
-	var i Project
+	var i GetProjectByIdRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,

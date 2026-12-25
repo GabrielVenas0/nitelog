@@ -4,8 +4,8 @@ VALUES ($1)
 RETURNING *;
 
 -- name: AddProjectMember :exec
-INSERT INTO projects_members (project_id, user_id, role)
-VALUES ($1, $2, $3);
+INSERT INTO projects_members (project_id, user_id, role, status)
+VALUES ($1, $2, $3, $4);
 
 -- name: GetProjectById :one
 SELECT id, name, created_at, updated_at

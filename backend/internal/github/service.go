@@ -1,6 +1,9 @@
 package github
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
 type Service struct {
 	client *Client
@@ -12,7 +15,7 @@ func NewService() *Service {
 	}
 }
 
-func (s *Service) GitHubTaskSync(repoName, taskTitle, taskDescription string) (string, error) {
+func (s *Service) GitHubTaskSync(ctx context.Context, repoName, taskTitle, taskDescription string) (string, error) {
 	bodyComAssinatura := fmt.Sprintf("%s\n\n---\n*Criada automaticamente via Nitelog.*", taskDescription)
 
 	payload := IssueRequest{
@@ -21,7 +24,7 @@ func (s *Service) GitHubTaskSync(repoName, taskTitle, taskDescription string) (s
 		Labels: []string{},
 	}
 
-	response, err := s.client.PostIssue(repoName, payload)
+	response, err := s.client.PostIssue(ctx, repoName, payload)
 	if err != nil {
 		return "", fmt.Errorf("erro na integração com o github: %w", err)
 	}

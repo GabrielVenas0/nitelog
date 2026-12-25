@@ -93,7 +93,9 @@ func (f *fixture) addUser(t *testing.T, name, globalRole string) uuid.UUID {
 
 func (f *fixture) addProject(t *testing.T, name, visibility string) database.Project {
 	t.Helper()
-	project, err := f.api.DB.CreateProject(context.Background(), name)
+	project, err := f.api.DB.CreateProject(context.Background(), database.CreateProjectParams{
+		Name: name, GithubRepo: repoName("repo"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,26 +156,6 @@ func expectStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 	if rec.Code != want {
 		t.Errorf("status = %d, want %d (body: %s)", rec.Code, want, rec.Body)
 	}
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-// blockGitHub keeps CreateTask from reaching GitHub and counts its attempts.
-func blockGitHub(t *testing.T) *int {
-	t.Helper()
-	t.Setenv("GITHUB_TOKEN", "test")
-	t.Setenv("GITHUB_OWNER", "test")
-
-	calls := 0
-	original := http.DefaultTransport
-	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-		calls++
-		return nil, errors.New("network disabled in tests")
-	})
-	t.Cleanup(func() { http.DefaultTransport = original })
-	return &calls
 }
 
 func TestReadAccess(t *testing.T) {
@@ -308,7 +290,8 @@ func TestCreatorCanUseNewProject(t *testing.T) {
 
 func TestCreateTaskAccess(t *testing.T) {
 	f := newFixture(t)
-	calls := blockGitHub(t)
+	issues := &fakeIssues{}
+	f.api.Issues = issues
 
 	tests := []struct {
 		name    string
@@ -333,20 +316,20 @@ func TestCreateTaskAccess(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tasksBefore, callsBefore := f.taskCount(t, tt.project), *calls
+			tasksBefore, callsBefore := f.taskCount(t, tt.project), len(issues.calls)
 
 			rec := f.do(tt.user, "POST", "/projects/"+tt.project.ID.String()+"/tasks", `{"name":"new task"}`)
 			expectStatus(t, rec, tt.want)
 
 			created := f.taskCount(t, tt.project) - tasksBefore
 			if tt.want == http.StatusCreated {
-				if created != 1 {
-					t.Errorf("created %d tasks, want 1", created)
+				if created != 1 || len(issues.calls) != callsBefore+1 {
+					t.Errorf("created %d tasks and %d issues, want 1 of each", created, len(issues.calls)-callsBefore)
 				}
 				return
 			}
-			if created != 0 || *calls != callsBefore {
-				t.Errorf("denied request created %d tasks and made %d GitHub calls", created, *calls-callsBefore)
+			if created != 0 || len(issues.calls) != callsBefore {
+				t.Errorf("denied request created %d tasks and %d issues", created, len(issues.calls)-callsBefore)
 			}
 		})
 	}

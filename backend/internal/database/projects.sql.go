@@ -36,13 +36,18 @@ func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberPara
 }
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (name)
-VALUES ($1)
+INSERT INTO projects (name, github_repo)
+VALUES ($1, $2)
 RETURNING id, name, visibility, github_repo, created_at, updated_at
 `
 
-func (q *Queries) CreateProject(ctx context.Context, name string) (Project, error) {
-	row := q.db.QueryRowContext(ctx, createProject, name)
+type CreateProjectParams struct {
+	Name       string  `json:"name"`
+	GithubRepo *string `json:"github_repo"`
+}
+
+func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
+	row := q.db.QueryRowContext(ctx, createProject, arg.Name, arg.GithubRepo)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -98,7 +103,7 @@ func (q *Queries) GetExploreProjects(ctx context.Context, userID uuid.UUID) ([]G
 }
 
 const getMyProjects = `-- name: GetMyProjects :many
-SELECT p.id, p.name, p.created_at, p.updated_at
+SELECT p.id, p.name, p.visibility, p.github_repo, p.created_at, p.updated_at
 FROM projects p
 INNER JOIN projects_members pm ON p.id = pm.project_id
 INNER JOIN users u ON u.id = pm.user_id
@@ -108,25 +113,20 @@ WHERE pm.user_id = $1
 ORDER BY p.name ASC
 `
 
-type GetMyProjectsRow struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]GetMyProjectsRow, error) {
+func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]Project, error) {
 	rows, err := q.db.QueryContext(ctx, getMyProjects, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetMyProjectsRow
+	var items []Project
 	for rows.Next() {
-		var i GetMyProjectsRow
+		var i Project
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Visibility,
+			&i.GithubRepo,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -170,24 +170,45 @@ func (q *Queries) GetProjectAccess(ctx context.Context, arg GetProjectAccessPara
 }
 
 const getProjectById = `-- name: GetProjectById :one
-SELECT id, name, created_at, updated_at
+SELECT id, name, visibility, github_repo, created_at, updated_at
 FROM projects
 WHERE id = $1 LIMIT 1
 `
 
-type GetProjectByIdRow struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (GetProjectByIdRow, error) {
+func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (Project, error) {
 	row := q.db.QueryRowContext(ctx, getProjectById, id)
-	var i GetProjectByIdRow
+	var i Project
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateProjectGithubRepo = `-- name: UpdateProjectGithubRepo :one
+UPDATE projects
+SET github_repo = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING id, name, visibility, github_repo, created_at, updated_at
+`
+
+type UpdateProjectGithubRepoParams struct {
+	ID         uuid.UUID `json:"id"`
+	GithubRepo *string   `json:"github_repo"`
+}
+
+func (q *Queries) UpdateProjectGithubRepo(ctx context.Context, arg UpdateProjectGithubRepoParams) (Project, error) {
+	row := q.db.QueryRowContext(ctx, updateProjectGithubRepo, arg.ID, arg.GithubRepo)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

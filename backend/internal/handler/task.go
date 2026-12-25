@@ -3,11 +3,9 @@ package handler
 import (
 	// "backend/internal/models"
 	"backend/internal/database"
-	"backend/internal/github"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 
@@ -71,16 +69,7 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 		CreatorID: task.CreatorID.UUID.String(),
 	}
 
-	repoName := "nitelog"
-	test := "Testando"
-
-	ghService := github.NewService()
-	issueURL, err := ghService.GitHubTaskSync(repoName, req.Name, test)
-	if err != nil {
-		println("Não foi possível criar a issue no GitHub:", err.Error())
-	}
-
-	fmt.Print(issueURL)
+	api.syncTaskIssue(r.Context(), task)
 
 	w.WriteHeader(http.StatusCreated)
 	err = json.NewEncoder(w).Encode(res)

@@ -1,6 +1,6 @@
 -- name: CreateProject :one
-INSERT INTO projects (name)
-VALUES ($1)
+INSERT INTO projects (name, github_repo)
+VALUES ($1, $2)
 RETURNING *;
 
 -- name: AddProjectMember :exec
@@ -8,7 +8,7 @@ INSERT INTO projects_members (project_id, user_id, role, status)
 VALUES ($1, $2, $3, $4);
 
 -- name: GetProjectById :one
-SELECT id, name, created_at, updated_at
+SELECT id, name, visibility, github_repo, created_at, updated_at
 FROM projects
 WHERE id = $1 LIMIT 1;
 
@@ -19,8 +19,14 @@ INNER JOIN projects p ON p.id = sqlc.arg(project_id)
 LEFT JOIN projects_members pm ON pm.project_id = p.id AND pm.user_id = u.id AND pm.status = 'ACTIVE'
 WHERE u.id = sqlc.arg(user_id);
 
+-- name: UpdateProjectGithubRepo :one
+UPDATE projects
+SET github_repo = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING *;
+
 -- name: GetMyProjects :many
-SELECT p.id, p.name, p.created_at, p.updated_at
+SELECT p.id, p.name, p.visibility, p.github_repo, p.created_at, p.updated_at
 FROM projects p
 INNER JOIN projects_members pm ON p.id = pm.project_id
 INNER JOIN users u ON u.id = pm.user_id

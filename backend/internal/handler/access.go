@@ -54,6 +54,10 @@ func (a projectAccess) canDeleteTask(task database.Task) bool {
 	return isCreator && a.hasWriteRole(rbac.ProjectRoleMember)
 }
 
+func (a projectAccess) canUpdateSettings() bool {
+	return a.isNiteAdmin() || a.hasWriteRole(rbac.ProjectRoleManager)
+}
+
 func canCreateProject(globalRole string) bool {
 	return globalRole == rbac.GlobalRoleMember || globalRole == rbac.GlobalRoleNiteAdmin
 }

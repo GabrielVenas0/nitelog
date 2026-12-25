@@ -46,7 +46,9 @@ Migrations with `goose`, in `backend/sql/schema`, applied when the API starts. N
 | sessions (new) | `token_hash` PK, `user_id`, `created_at`, `last_used_at`, `expires_at` |
 | invitations (new) | `token_hash` unique, `email`, `created_by`, `expires_at`, `used_at`; one open invitation per email |
 | projects | `visibility` in (`PUBLIC`, `PRIVATE`), default `PRIVATE`; `github_repo` nullable; unique `name` |
-| projects_members | `role` in (`PROJECT_MANAGER`, `MEMBER`, `GUEST`); `status` in (`INVITED`, `PENDING`, `ACTIVE`, `LEFT`, `REMOVED`) |
+| projects_members | `role` in (`PROJECT_MANAGER`, `MEMBER`); `status` in (`INVITED`, `PENDING`, `ACTIVE`, `LEFT`, `REMOVED`); `removed_at` nullable |
 | foreign keys to users | no cascade delete (accounts are only deactivated) |
 
 The second migration closed registration. Accounts that had registered as `GUEST` became members waiting for approval, because nobody had approved them.
+
+Migration 005 removed the project role `GUEST`. An ACTIVE project guest became a `PENDING` member, so that a manager decides whether they get write access.

@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '@/hooks'
 import { CreateProjectApi, CreateTaskApi, GetMyProjects } from '@/api'
-import { Select, Button, Input, CloseButton } from '@/components'
-import type { Project } from '@/types'
+import {
+  Select,
+  Button,
+  Input,
+  CloseButton,
+  VisibilitySelect,
+} from '@/components'
+import type { Project, Visibility } from '@/types'
+import { useQueryClient } from '@tanstack/react-query'
 import { isCancel } from 'axios'
 import { useModal } from '@/hooks'
 
@@ -13,8 +19,8 @@ export function CreateModal() {
 
   const [itemType, setItemType] = useState('task')
   const [projects, setProjects] = useState<Project[]>([])
-  const { user } = useAuth()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     if (!isOpen) return
@@ -57,8 +63,14 @@ export function CreateModal() {
       if (name == null) return
       const githubRepo = String(formData.get('githubrepo') ?? '').trim()
       try {
-        await CreateProjectApi(String(name), githubRepo || null)
-        navigate('/projects')
+        const project = await CreateProjectApi(
+          String(name),
+          githubRepo || null,
+          formData.get('visibility') as Visibility,
+        )
+        queryClient.invalidateQueries({ queryKey: ['my-projects'] })
+        closeModal()
+        navigate(`/projects/${project.id}/members`)
       } catch (error) {
         console.error('[CreateProject] Erro no CreateModal: ', error)
       }
@@ -109,9 +121,7 @@ export function CreateModal() {
             required
           >
             <option value='task'>Tarefa</option>
-            {user?.global_role === 'NITE_ADMIN' && (
-              <option value='project'>Projeto</option>
-            )}
+            <option value='project'>Projeto</option>
           </Select>
 
           {itemType === 'project' ? (
@@ -128,6 +138,7 @@ export function CreateModal() {
                 placeholder='Ex: sotero-sos'
                 maxLength={100}
               />
+              <VisibilitySelect defaultValue='PRIVATE' />
             </div>
           ) : (
             <div className='flex flex-col gap-5'>

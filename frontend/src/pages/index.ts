@@ -1,6 +1,7 @@
 export * from './ForYou'
 export * from './Projects'
 export * from './ProjectsView'
+export * from './Admin'
 export * from './Login'
 export * from './Register'
 export * from './NotFound'

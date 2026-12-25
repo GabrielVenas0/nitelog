@@ -66,6 +66,7 @@ WHERE s.token_hash = $1
   AND s.last_used_at > NOW() - INTERVAL '24 hours'
   AND u.id = s.user_id
   AND u.deactivated_at IS NULL
+  AND u.approved_at IS NOT NULL
 RETURNING s.user_id
 `
 

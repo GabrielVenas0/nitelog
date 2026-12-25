@@ -42,6 +42,15 @@ func main() {
 	router.HandleFunc("POST /auth/logout", api.Logout)
 	router.HandleFunc("GET /auth/me", requireAuth(api.GetMe))
 
+	router.HandleFunc("GET /auth/invitations/{token}", api.GetInvitation)
+
+	router.HandleFunc("GET /admin/registrations", requireAuth(api.RequireAdmin(api.ListRegistrations)))
+	router.HandleFunc("POST /admin/registrations/{id}/approve", requireAuth(api.RequireAdmin(api.ApproveRegistration)))
+	router.HandleFunc("DELETE /admin/registrations/{id}", requireAuth(api.RequireAdmin(api.RejectRegistration)))
+	router.HandleFunc("GET /admin/invitations", requireAuth(api.RequireAdmin(api.ListInvitations)))
+	router.HandleFunc("POST /admin/invitations", requireAuth(api.RequireAdmin(api.CreateInvitation)))
+	router.HandleFunc("DELETE /admin/invitations/{id}", requireAuth(api.RequireAdmin(api.RevokeInvitation)))
+
 	router.HandleFunc("POST /projects", requireAuth(api.CreateProject))
 	router.HandleFunc("GET /explore", requireAuth(api.GetExploreProjects))
 	router.HandleFunc("GET /myprojects", requireAuth(api.GetMyProjects))

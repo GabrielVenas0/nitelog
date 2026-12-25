@@ -12,8 +12,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const minAdminPasswordLength = 8
-
 // SeedAdmin creates the first admin from ADMIN_USERNAME, ADMIN_EMAIL and
 // ADMIN_PASSWORD. Without them no admin is created: there are no default
 // credentials. An account that already exists is never changed.
@@ -29,8 +27,8 @@ func (api *ApiConfig) SeedAdmin() {
 	if username == "" && email == "" && password == "" {
 		return
 	}
-	if username == "" || email == "" || len(password) < minAdminPasswordLength {
-		log.Printf("Admin não criado: defina ADMIN_USERNAME, ADMIN_EMAIL e ADMIN_PASSWORD (mínimo de %d caracteres).", minAdminPasswordLength)
+	if username == "" || email == "" || len(password) < minPasswordLength {
+		log.Printf("Admin não criado: defina ADMIN_USERNAME, ADMIN_EMAIL e ADMIN_PASSWORD (mínimo de %d caracteres).", minPasswordLength)
 		return
 	}
 

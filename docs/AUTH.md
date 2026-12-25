@@ -12,12 +12,16 @@ Server-side sessions replace JWT, so that logout and account deactivation take e
 - Logout deletes the current session. Deactivation (for example, when someone leaves NITe) deletes all sessions of the user.
 
 ## Request Order
-valid session -> active account -> role -> permission. Checked in the backend on every request.
+valid session -> approved and active account -> role -> permission. Checked in the backend on every request.
 
 Viewing a PUBLIC project needs no session. A request without one is a guest and gets only what [RBAC.md](RBAC.md) allows guests.
 
 ## Accounts
 - Registering does not log anyone in by itself: the account needs an approval or an invitation from a NITE_ADMIN first.
+- Without an invitation, the account waits (`users.approved_at` is empty) and cannot log in. A NITE_ADMIN approves it, or rejects it, which deletes it.
+- An invitation is a link for one email. It works once, for 7 days, and a NITE_ADMIN can cancel it. Inviting the same email again replaces the link. The admin sends the link; Nitelog sends no email.
+- Registering through an invitation approves the account and logs the person in.
+- The database stores only the SHA-256 hash of the invitation token.
 - A deactivated account cannot log in until a NITE_ADMIN reactivates it. Its old sessions stay deleted, so the user logs in again.
 
 ## Passwords and Abuse
@@ -33,12 +37,13 @@ Viewing a PUBLIC project needs no session. A request without one is a guest and 
 ## Schema (step 1)
 Migrations with `goose`, in `backend/sql/schema`, applied when the API starts. No real data existed, so the database is recreated from scratch.
 
-This is the schema as merged. It still has `GUEST` as a `global_role` and as its default, which the rules in [RBAC.md](RBAC.md) no longer allow. A later migration has to remove it.
-
 | Table | Change |
 | --- | --- |
-| users | `global_role` in (`GUEST`, `MEMBER`, `NITE_ADMIN`), default `GUEST`; `deactivated_at` nullable |
+| users | `global_role` in (`MEMBER`, `NITE_ADMIN`), default `MEMBER`; `approved_at` nullable; `deactivated_at` nullable |
 | sessions (new) | `token_hash` PK, `user_id`, `created_at`, `last_used_at`, `expires_at` |
+| invitations (new) | `token_hash` unique, `email`, `created_by`, `expires_at`, `used_at`; one open invitation per email |
 | projects | `visibility` in (`PUBLIC`, `PRIVATE`), default `PRIVATE`; `github_repo` nullable; unique `name` |
 | projects_members | `role` in (`PROJECT_MANAGER`, `MEMBER`, `GUEST`); `status` in (`INVITED`, `PENDING`, `ACTIVE`, `LEFT`, `REMOVED`) |
 | foreign keys to users | no cascade delete (accounts are only deactivated) |
+
+The second migration closed registration. Accounts that had registered as `GUEST` became members waiting for approval, because nobody had approved them.

@@ -4,13 +4,19 @@ import (
 	"backend/internal/database"
 	"backend/internal/middleware"
 	"backend/internal/rbac"
+	"backend/internal/token"
 	"backend/internal/utils"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -27,68 +33,122 @@ type userRes struct {
 	GlobalRole string `json:"global_role"`
 }
 
+const (
+	minPasswordLength = 8
+	maxPasswordLength = 24
+)
+
+type registerReq struct {
+	userReq
+	// InvitationToken is empty when the person registers without an invitation.
+	InvitationToken string `json:"invitation_token"`
+}
+
+// Register creates an account. With an invitation the account can be used right
+// away and gets a session. Without one it waits for a NITE_ADMIN.
 func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	var req userReq
+	var req registerReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondWithError(w, http.StatusBadRequest, "Corpo da requisição inválido.")
+		return
+	}
+	invited := req.InvitationToken != ""
 
-	err := json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	username := strings.TrimSpace(req.Username)
+	if username == "" || utf8.RuneCountInString(username) > 100 {
+		respondWithError(w, http.StatusBadRequest, "Informe um nome de usuário de até 100 caracteres.")
 		return
 	}
 
-	if len(req.Password) < 6 || len(req.Password) > 24 {
-		respondWithError(w, http.StatusBadRequest, "A senha deve ter entre 6 e 24 caracteres.")
+	email := strings.TrimSpace(req.Email)
+	// An invited account uses the email of the invitation, not the one sent here.
+	if !invited && !isEmail(email) {
+		respondWithError(w, http.StatusBadRequest, "Informe um e-mail válido.")
+		return
+	}
+
+	if len(req.Password) < minPasswordLength || len(req.Password) > maxPasswordLength {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("A senha deve ter entre %d e %d caracteres.", minPasswordLength, maxPasswordLength))
 		return
 	}
 
 	hashedPass, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Foi aqui")
+		log.Printf("[Register] %v", err)
+		respondWithError(w, http.StatusInternalServerError, "Erro ao criar a conta.")
 		return
 	}
 
-	params := database.CreateUserParams{
-		Username:     req.Username,
-		Email:        req.Email,
-		PasswordHash: string(hashedPass),
-		GlobalRole:   rbac.GlobalRoleGuest,
-	}
-
-	user, err := api.DB.CreateUser(r.Context(), params)
+	// The invitation is only spent if the account is created.
+	tx, err := api.SqlDB.BeginTx(r.Context(), nil)
 	if err != nil {
-		if pqErr, ok := err.(*pq.Error); ok {
-			if pqErr.Code == "23505" {
-				respondWithError(w, http.StatusConflict, "Este nome de usuário ou e-mail já está em uso.")
-				return
-			}
+		log.Printf("[Register] %v", err)
+		respondWithError(w, http.StatusInternalServerError, "Erro ao criar a conta.")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := api.DB.WithTx(tx)
+
+	if invited {
+		email, err = qtx.UseInvitation(r.Context(), token.Hash(req.InvitationToken))
+		if errors.Is(err, sql.ErrNoRows) {
+			respondWithError(w, http.StatusNotFound, invalidInvitation)
+			return
 		}
-		log.Printf("ERRO REAL DO POSTGRES: %v\n", err)
-		respondWithError(w, http.StatusInternalServerError, "Não, Foi aqui")
+		if err != nil {
+			log.Printf("[Register] %v", err)
+			respondWithError(w, http.StatusInternalServerError, "Erro ao verificar o convite.")
+			return
+		}
+	}
+
+	user, err := qtx.CreateUser(r.Context(), database.CreateUserParams{
+		Username:     username,
+		Email:        email,
+		PasswordHash: string(hashedPass),
+		GlobalRole:   rbac.GlobalRoleMember,
+		ApprovedAt:   sql.NullTime{Time: time.Now(), Valid: invited},
+	})
+	if isPqError(err, pqUniqueViolation) {
+		respondWithError(w, http.StatusConflict, "Este nome de usuário ou e-mail já está em uso.")
+		return
+	}
+	if err != nil {
+		log.Printf("[Register] %v", err)
+		respondWithError(w, http.StatusInternalServerError, "Erro ao criar a conta.")
 		return
 	}
 
-	token, err := api.Sessions.Create(r.Context(), user.ID)
+	if err := tx.Commit(); err != nil {
+		log.Printf("[Register] %v", err)
+		respondWithError(w, http.StatusInternalServerError, "Erro ao criar a conta.")
+		return
+	}
+
+	if !invited {
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "PENDING"})
+		return
+	}
+
+	sessionToken, err := api.Sessions.Create(r.Context(), user.ID)
 	if err != nil {
 		log.Printf("failed to create session: %v", err)
-		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar autenticação.")
+		respondWithError(w, http.StatusInternalServerError, "Conta criada, mas houve um erro ao entrar. Faça login.")
 		return
 	}
 
-	cookie := utils.GenerateAuthCookie(token)
-	http.SetCookie(w, cookie)
-
+	http.SetCookie(w, utils.GenerateAuthCookie(sessionToken))
 	w.WriteHeader(http.StatusCreated)
 
-	res := userRes{
+	_ = json.NewEncoder(w).Encode(userRes{
 		ID:         user.ID.String(),
 		Username:   user.Username,
 		Email:      user.Email,
 		GlobalRole: user.GlobalRole,
-	}
-
-	_ = json.NewEncoder(w).Encode(res)
+	})
 }
 
 func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
@@ -119,14 +179,19 @@ func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := api.Sessions.Create(r.Context(), user.ID)
+	if !user.ApprovedAt.Valid {
+		respondWithError(w, http.StatusForbidden, "Sua conta aguarda a aprovação de um administrador.")
+		return
+	}
+
+	sessionToken, err := api.Sessions.Create(r.Context(), user.ID)
 	if err != nil {
 		log.Printf("failed to create session: %v", err)
 		respondWithError(w, http.StatusInternalServerError, "Erro ao gerar autenticação.")
 		return
 	}
 
-	cookie := utils.GenerateAuthCookie(token)
+	cookie := utils.GenerateAuthCookie(sessionToken)
 
 	http.SetCookie(w, cookie)
 

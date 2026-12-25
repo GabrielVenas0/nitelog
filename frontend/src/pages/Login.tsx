@@ -1,16 +1,19 @@
-import { GetMeApi, LoginApi } from '@/api/auth'
+import { apiErrorMessage, GetMeApi, LoginApi } from '@/api'
 import { Button, Input } from '@/components/ui'
 import { useAuth } from '@/hooks/auth'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 export function Login() {
   const navigate = useNavigate()
   const { setUser } = useAuth()
+  const [error, setError] = useState('')
 
   async function submit(formData: FormData) {
     const username = formData.get('username')
     const password = formData.get('password')
 
+    setError('')
     try {
       await LoginApi({ username, password })
       const userData = await GetMeApi()
@@ -18,7 +21,7 @@ export function Login() {
       navigate('/foryou')
     } catch (error) {
       console.error('Erro no login: ', error)
-      alert('Credenciais inválidas!')
+      setError(apiErrorMessage(error, 'Não foi possível entrar.'))
     }
   }
 
@@ -37,10 +40,16 @@ export function Login() {
           />
           <Input type='password' name='password' placeholder='Senha' required />
 
+          {error && (
+            <p role='alert' className='text-sm text-red-500'>
+              {error}
+            </p>
+          )}
+
           <p className='text-(--textSecondary)'>
             Não possuí uma conta?{' '}
             <Link to='/register' className='text-blue-500 hover:text-blue-600'>
-              Registre-se
+              Solicite acesso
             </Link>
           </p>
 

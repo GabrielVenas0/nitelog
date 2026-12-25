@@ -70,7 +70,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 - A former member who returns to NITe gets the same account back: a NITE_ADMIN reactivates it.
 - An account is deactivated when `users.deactivated_at` is set; the timestamp records when. There is no separate status column.
 - LEFT and REMOVED are about a single project, not about leaving NITe.
-- Accounts are deactivated, never deleted. Tasks and other history of the user are kept (no cascade delete).
+- Accounts are deactivated, never deleted. The only exception is a registration that was never approved. Tasks and other history of the user are kept (no cascade delete).
 - A deactivated account cannot log in, and existing sessions are rejected.
 
 ## Invariants

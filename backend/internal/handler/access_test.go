@@ -7,6 +7,7 @@ import (
 	"backend/internal/rbac"
 	"backend/internal/session"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -35,8 +37,6 @@ type fixture struct {
 	niteAdmin, manager, member, otherMember, projectGuest uuid.UUID
 	invited, pending, left, removed                       uuid.UUID
 	outsider                                              uuid.UUID
-	// Global GUESTs: one is an ACTIVE manager of both projects, one is in none.
-	guestManager, guest uuid.UUID
 	// Someone who is not in the database.
 	unknown uuid.UUID
 
@@ -54,7 +54,6 @@ func newFixture(t *testing.T) *fixture {
 	f.other = f.addProject(t, "other", "PRIVATE")
 
 	f.niteAdmin = f.addUser(t, "nite-admin", "NITE_ADMIN")
-	f.guest = f.addUser(t, "guest", "GUEST")
 	f.outsider = f.addUser(t, "outsider", "MEMBER")
 	f.addMember(t, f.other, f.outsider, "PROJECT_MANAGER", "ACTIVE")
 
@@ -70,7 +69,6 @@ func newFixture(t *testing.T) *fixture {
 		{&f.pending, "pending", "MEMBER", "PROJECT_MANAGER", "PENDING"},
 		{&f.left, "left", "MEMBER", "PROJECT_MANAGER", "LEFT"},
 		{&f.removed, "removed", "MEMBER", "PROJECT_MANAGER", "REMOVED"},
-		{&f.guestManager, "guest-manager", "GUEST", "PROJECT_MANAGER", "ACTIVE"},
 	} {
 		*m.user = f.addUser(t, m.name, m.globalRole)
 		f.addMember(t, f.private, *m.user, m.role, m.status)
@@ -176,8 +174,6 @@ func TestReadAccess(t *testing.T) {
 		{"left", f.left, http.StatusNotFound, http.StatusOK},
 		{"removed", f.removed, http.StatusNotFound, http.StatusOK},
 		{"manager of another project", f.outsider, http.StatusNotFound, http.StatusOK},
-		{"global guest", f.guest, http.StatusNotFound, http.StatusOK},
-		{"global guest with a membership", f.guestManager, http.StatusNotFound, http.StatusOK},
 		{"unknown user", f.unknown, http.StatusNotFound, http.StatusNotFound},
 	}
 	for _, tt := range tests {
@@ -221,8 +217,6 @@ func TestProjectLists(t *testing.T) {
 		{"left", f.left, nil, []string{"public"}},
 		{"removed", f.removed, nil, []string{"public"}},
 		{"outsider", f.outsider, []string{"other"}, []string{"public"}},
-		{"global guest", f.guest, nil, []string{"public"}},
-		{"global guest with a membership", f.guestManager, []string{"public"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -257,7 +251,6 @@ func TestCreateProjectAccess(t *testing.T) {
 	}{
 		{"nite admin", f.niteAdmin, http.StatusCreated},
 		{"member", f.outsider, http.StatusCreated},
-		{"guest", f.guest, http.StatusForbidden},
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -305,14 +298,11 @@ func TestCreateTaskAccess(t *testing.T) {
 		{"project guest", f.projectGuest, f.private, http.StatusForbidden},
 		{"left", f.left, f.private, http.StatusNotFound},
 		{"manager of another project", f.outsider, f.private, http.StatusNotFound},
-		{"global guest with a membership", f.guestManager, f.private, http.StatusNotFound},
 		{"unknown user", f.unknown, f.private, http.StatusNotFound},
 		{"public, member", f.member, f.public, http.StatusCreated},
 		{"public, not a member", f.outsider, f.public, http.StatusForbidden},
 		{"public, left", f.left, f.public, http.StatusForbidden},
 		{"public, invited", f.invited, f.public, http.StatusForbidden},
-		{"public, global guest", f.guest, f.public, http.StatusForbidden},
-		{"public, global guest with a membership", f.guestManager, f.public, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -355,7 +345,6 @@ func TestDeleteTaskAccess(t *testing.T) {
 		{"unknown user", f.unknown, f.member, f.private, http.StatusNotFound},
 		{"public, creator who left", f.left, f.left, f.public, http.StatusForbidden},
 		{"public, not a member", f.outsider, f.member, f.public, http.StatusForbidden},
-		{"public, global guest with a membership", f.guestManager, f.guestManager, f.public, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -480,6 +469,7 @@ func TestSeedAdminLocksOldDefaultLogin(t *testing.T) {
 			}
 			user, err := api.DB.CreateUser(context.Background(), database.CreateUserParams{
 				Username: "admin", Email: "admin@admin.com", PasswordHash: string(hash), GlobalRole: rbac.GlobalRoleNiteAdmin,
+				ApprovedAt: sql.NullTime{Time: time.Now(), Valid: true},
 			})
 			if err != nil {
 				t.Fatal(err)

@@ -23,3 +23,21 @@ export interface User {
   email: string
   global_role: string
 }
+
+export interface PendingRegistration {
+  id: string
+  username: string
+  email: string
+  created_at: string
+}
+
+export interface Invitation {
+  id: string
+  email: string
+  expires_at: string
+}
+
+/** The token is only available when the invitation is created. */
+export interface NewInvitation extends Invitation {
+  token: string
+}

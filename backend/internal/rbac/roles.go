@@ -3,7 +3,6 @@
 package rbac
 
 const (
-	GlobalRoleGuest     = "GUEST"
 	GlobalRoleMember    = "MEMBER"
 	GlobalRoleNiteAdmin = "NITE_ADMIN"
 

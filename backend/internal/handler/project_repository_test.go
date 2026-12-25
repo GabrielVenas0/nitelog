@@ -196,14 +196,13 @@ func TestUpdateProjectRepositoryAccess(t *testing.T) {
 		globalRole, projectRole, status string
 		want                            int
 	}{
-		"gerente ativo":       {"MEMBER", "PROJECT_MANAGER", "ACTIVE", http.StatusOK},
-		"admin sem vínculo":   {"NITE_ADMIN", "", "", http.StatusOK},
-		"gerente que saiu":    {"MEMBER", "PROJECT_MANAGER", "LEFT", http.StatusNotFound},
-		"gerente removido":    {"MEMBER", "PROJECT_MANAGER", "REMOVED", http.StatusNotFound},
-		"gerente convidado":   {"MEMBER", "PROJECT_MANAGER", "INVITED", http.StatusNotFound},
-		"membro ativo":        {"MEMBER", "MEMBER", "ACTIVE", http.StatusForbidden},
-		"membro sem vínculo":  {"MEMBER", "", "", http.StatusNotFound},
-		"GUEST global gestor": {"GUEST", "PROJECT_MANAGER", "ACTIVE", http.StatusNotFound},
+		"gerente ativo":      {"MEMBER", "PROJECT_MANAGER", "ACTIVE", http.StatusOK},
+		"admin sem vínculo":  {"NITE_ADMIN", "", "", http.StatusOK},
+		"gerente que saiu":   {"MEMBER", "PROJECT_MANAGER", "LEFT", http.StatusNotFound},
+		"gerente removido":   {"MEMBER", "PROJECT_MANAGER", "REMOVED", http.StatusNotFound},
+		"gerente convidado":  {"MEMBER", "PROJECT_MANAGER", "INVITED", http.StatusNotFound},
+		"membro ativo":       {"MEMBER", "MEMBER", "ACTIVE", http.StatusForbidden},
+		"membro sem vínculo": {"MEMBER", "", "", http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api, _ := newIssueAPI(t)

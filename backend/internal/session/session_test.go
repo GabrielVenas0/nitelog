@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -19,7 +20,8 @@ func setup(t *testing.T) (*sql.DB, *session.Store, uuid.UUID, string) {
 	db := dbtest.New(t)
 	queries := database.New(db)
 	user, err := queries.CreateUser(context.Background(), database.CreateUserParams{
-		Username: "ana", Email: "ana@test", PasswordHash: "x", GlobalRole: "GUEST",
+		Username: "ana", Email: "ana@test", PasswordHash: "x", GlobalRole: "MEMBER",
+		ApprovedAt: sql.NullTime{Time: time.Now(), Valid: true},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +59,7 @@ func TestRejectedSessions(t *testing.T) {
 		"unused for 24 hours":        `UPDATE sessions SET last_used_at = NOW() - INTERVAL '24 hours'`,
 		"older than 7 days, in use":  `UPDATE sessions SET expires_at = NOW(), last_used_at = NOW()`,
 		"account deactivated":        `UPDATE users SET deactivated_at = NOW()`,
+		"account not approved":       `UPDATE users SET approved_at = NULL`,
 		"session deleted from table": `DELETE FROM sessions`,
 	}
 	for name, change := range cases {

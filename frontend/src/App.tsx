@@ -6,6 +6,7 @@ import {
   Register,
   NotFound,
   ConfigView,
+  Admin,
 } from '@/pages'
 import {
   Layout,
@@ -32,6 +33,7 @@ export default function App() {
                   <Route path='/projects' element={<Projects />}></Route>
                   <Route path='/create' element={<CreateModal />}></Route>
                   <Route path='/config' element={<ConfigView />}></Route>
+                  <Route path='/admin' element={<Admin />}></Route>
                 </Route>
                 <Route path='/projects/:id' element={<ProjectLayout />}>
                   <Route

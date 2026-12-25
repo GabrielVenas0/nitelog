@@ -4,19 +4,16 @@ package session
 
 import (
 	"backend/internal/database"
+	"backend/internal/token"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 
 	"github.com/google/uuid"
 )
 
-const tokenBytes = 32
-
-// ErrInvalid means the session is unknown or expired, or its account is deactivated.
+// ErrInvalid means the session is unknown or expired, or its account is
+// deactivated or not approved yet.
 var ErrInvalid = errors.New("invalid session")
 
 type Store struct {
@@ -33,25 +30,24 @@ func (s *Store) Create(ctx context.Context, userID uuid.UUID) (string, error) {
 		return "", err
 	}
 
-	raw := make([]byte, tokenBytes)
-	if _, err := rand.Read(raw); err != nil {
+	newToken, err := token.New()
+	if err != nil {
 		return "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
 
-	err := s.db.CreateSession(ctx, database.CreateSessionParams{
-		TokenHash: hash(token),
+	err = s.db.CreateSession(ctx, database.CreateSessionParams{
+		TokenHash: token.Hash(newToken),
 		UserID:    userID,
 	})
 	if err != nil {
 		return "", err
 	}
-	return token, nil
+	return newToken, nil
 }
 
 // Use returns the user behind the token and renews the idle window.
-func (s *Store) Use(ctx context.Context, token string) (uuid.UUID, error) {
-	userID, err := s.db.UseSession(ctx, hash(token))
+func (s *Store) Use(ctx context.Context, sessionToken string) (uuid.UUID, error) {
+	userID, err := s.db.UseSession(ctx, token.Hash(sessionToken))
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, ErrInvalid
 	}
@@ -59,11 +55,6 @@ func (s *Store) Use(ctx context.Context, token string) (uuid.UUID, error) {
 }
 
 // Delete ends the session. Deleting an unknown session is not an error.
-func (s *Store) Delete(ctx context.Context, token string) error {
-	return s.db.DeleteSession(ctx, hash(token))
-}
-
-func hash(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
+func (s *Store) Delete(ctx context.Context, sessionToken string) error {
+	return s.db.DeleteSession(ctx, token.Hash(sessionToken))
 }

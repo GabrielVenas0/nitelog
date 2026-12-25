@@ -8,21 +8,37 @@ package database
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/google/uuid"
 )
 
+const approveUser = `-- name: ApproveUser :execrows
+UPDATE users
+SET approved_at = NOW(), updated_at = NOW()
+WHERE id = $1 AND approved_at IS NULL AND deactivated_at IS NULL
+`
+
+func (q *Queries) ApproveUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, approveUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (username, email, password_hash, global_role)
-VALUES ($1, $2, $3, $4)
-RETURNING id, username, email, password_hash, global_role, deactivated_at, created_at, updated_at
+INSERT INTO users (username, email, password_hash, global_role, approved_at)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, username, email, password_hash, global_role, deactivated_at, created_at, updated_at, approved_at
 `
 
 type CreateUserParams struct {
-	Username     string `json:"username"`
-	Email        string `json:"email"`
-	PasswordHash string `json:"password_hash"`
-	GlobalRole   string `json:"global_role"`
+	Username     string       `json:"username"`
+	Email        string       `json:"email"`
+	PasswordHash string       `json:"password_hash"`
+	GlobalRole   string       `json:"global_role"`
+	ApprovedAt   sql.NullTime `json:"approved_at"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -31,6 +47,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Email,
 		arg.PasswordHash,
 		arg.GlobalRole,
+		arg.ApprovedAt,
 	)
 	var i User
 	err := row.Scan(
@@ -42,8 +59,23 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.DeactivatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ApprovedAt,
 	)
 	return i, err
+}
+
+const deletePendingUser = `-- name: DeletePendingUser :execrows
+DELETE FROM users
+WHERE id = $1 AND approved_at IS NULL
+`
+
+// Only an account that was never approved can be deleted.
+func (q *Queries) DeletePendingUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deletePendingUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getUserByID = `-- name: GetUserByID :one
@@ -72,7 +104,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, password_hash, global_role, deactivated_at
+SELECT id, username, email, password_hash, global_role, deactivated_at, approved_at
 FROM users
 WHERE username = $1
 `
@@ -84,6 +116,7 @@ type GetUserByUsernameRow struct {
 	PasswordHash  string       `json:"password_hash"`
 	GlobalRole    string       `json:"global_role"`
 	DeactivatedAt sql.NullTime `json:"deactivated_at"`
+	ApprovedAt    sql.NullTime `json:"approved_at"`
 }
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error) {
@@ -96,13 +129,56 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.PasswordHash,
 		&i.GlobalRole,
 		&i.DeactivatedAt,
+		&i.ApprovedAt,
 	)
 	return i, err
 }
 
+const listPendingUsers = `-- name: ListPendingUsers :many
+SELECT id, username, email, created_at
+FROM users
+WHERE approved_at IS NULL AND deactivated_at IS NULL
+ORDER BY created_at ASC
+`
+
+type ListPendingUsersRow struct {
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	Email     string    `json:"email"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (q *Queries) ListPendingUsers(ctx context.Context) ([]ListPendingUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingUsersRow
+	for rows.Next() {
+		var i ListPendingUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Email,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const seedUser = `-- name: SeedUser :execrows
-INSERT INTO users (username, email, password_hash, global_role)
-VALUES($1, $2, $3, $4)
+INSERT INTO users (username, email, password_hash, global_role, approved_at)
+VALUES($1, $2, $3, $4, NOW())
 ON CONFLICT DO NOTHING
 `
 
@@ -140,4 +216,15 @@ type UpdateUserPasswordHashParams struct {
 func (q *Queries) UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPasswordHashParams) error {
 	_, err := q.db.ExecContext(ctx, updateUserPasswordHash, arg.ID, arg.PasswordHash)
 	return err
+}
+
+const userEmailExists = `-- name: UserEmailExists :one
+SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER($1))
+`
+
+func (q *Queries) UserEmailExists(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, userEmailExists, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

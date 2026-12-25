@@ -28,6 +28,13 @@ func newServer(t *testing.T) (*sql.DB, http.Handler) {
 	mux.HandleFunc("POST /auth/login", api.Login)
 	mux.HandleFunc("POST /auth/logout", api.Logout)
 	mux.HandleFunc("GET /auth/me", auth(api.GetMe))
+	mux.HandleFunc("GET /auth/invitations/{token}", api.GetInvitation)
+	mux.HandleFunc("GET /admin/registrations", auth(api.RequireAdmin(api.ListRegistrations)))
+	mux.HandleFunc("POST /admin/registrations/{id}/approve", auth(api.RequireAdmin(api.ApproveRegistration)))
+	mux.HandleFunc("DELETE /admin/registrations/{id}", auth(api.RequireAdmin(api.RejectRegistration)))
+	mux.HandleFunc("GET /admin/invitations", auth(api.RequireAdmin(api.ListInvitations)))
+	mux.HandleFunc("POST /admin/invitations", auth(api.RequireAdmin(api.CreateInvitation)))
+	mux.HandleFunc("DELETE /admin/invitations/{id}", auth(api.RequireAdmin(api.RevokeInvitation)))
 	mux.HandleFunc("POST /projects", auth(api.CreateProject))
 	return db, mux
 }
@@ -57,9 +64,17 @@ func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-func TestRegisterStartsAGuestSession(t *testing.T) {
-	_, h := newServer(t)
-	cookie := sessionCookie(t, send(t, h, "POST", "/auth/register", credentials, nil, http.StatusCreated))
+// signUp registers ana, approves the account and logs in.
+func signUp(t *testing.T, db *sql.DB, h http.Handler) *http.Cookie {
+	t.Helper()
+	send(t, h, "POST", "/auth/register", credentials, nil, http.StatusAccepted)
+	dbtest.Exec(t, db, `UPDATE users SET approved_at = NOW()`)
+	return sessionCookie(t, send(t, h, "POST", "/auth/login", credentials, nil, http.StatusOK))
+}
+
+func TestLoginStartsASession(t *testing.T) {
+	db, h := newServer(t)
+	cookie := signUp(t, db, h)
 	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Secure {
 		t.Errorf("unexpected development cookie: %v", cookie)
 	}
@@ -69,15 +84,15 @@ func TestRegisterStartsAGuestSession(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
 		t.Fatal(err)
 	}
-	if me["username"] != "ana" || me["global_role"] != "GUEST" {
+	if me["username"] != "ana" || me["global_role"] != "MEMBER" {
 		t.Errorf("me = %v", me)
 	}
 }
 
 func TestCookieIsSecureInProduction(t *testing.T) {
 	t.Setenv("APP_ENV", "production")
-	_, h := newServer(t)
-	if c := sessionCookie(t, send(t, h, "POST", "/auth/register", credentials, nil, http.StatusCreated)); !c.Secure {
+	db, h := newServer(t)
+	if c := signUp(t, db, h); !c.Secure {
 		t.Error("cookie is not Secure")
 	}
 }
@@ -89,8 +104,8 @@ func TestRequestsWithoutAValidSessionAreRejected(t *testing.T) {
 }
 
 func TestLogoutEndsOnlyTheCurrentSession(t *testing.T) {
-	_, h := newServer(t)
-	first := sessionCookie(t, send(t, h, "POST", "/auth/register", credentials, nil, http.StatusCreated))
+	db, h := newServer(t)
+	first := signUp(t, db, h)
 	second := sessionCookie(t, send(t, h, "POST", "/auth/login", credentials, nil, http.StatusOK))
 
 	cleared := sessionCookie(t, send(t, h, "POST", "/auth/logout", "", first, http.StatusOK))
@@ -106,7 +121,7 @@ func TestLogoutEndsOnlyTheCurrentSession(t *testing.T) {
 
 func TestDeactivatedAccount(t *testing.T) {
 	db, h := newServer(t)
-	cookie := sessionCookie(t, send(t, h, "POST", "/auth/register", credentials, nil, http.StatusCreated))
+	cookie := signUp(t, db, h)
 	dbtest.Exec(t, db, `UPDATE users SET deactivated_at = NOW()`)
 
 	send(t, h, "GET", "/auth/me", "", cookie, http.StatusUnauthorized)
@@ -120,9 +135,7 @@ func TestDeactivatedAccount(t *testing.T) {
 
 func TestProjectCreatorBecomesActiveManager(t *testing.T) {
 	db, h := newServer(t)
-	cookie := sessionCookie(t, send(t, h, "POST", "/auth/register", credentials, nil, http.StatusCreated))
-	// Whether a role may create projects is not checked here, so use one that may.
-	dbtest.Exec(t, db, `UPDATE users SET global_role = 'MEMBER'`)
+	cookie := signUp(t, db, h)
 	send(t, h, "POST", "/projects", `{"name":"site"}`, cookie, http.StatusCreated)
 
 	var role, status string

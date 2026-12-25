@@ -11,6 +11,16 @@ import (
 	"github.com/google/uuid"
 )
 
+type Invitation struct {
+	ID        uuid.UUID    `json:"id"`
+	TokenHash []byte       `json:"token_hash"`
+	Email     string       `json:"email"`
+	CreatedBy uuid.UUID    `json:"created_by"`
+	CreatedAt time.Time    `json:"created_at"`
+	ExpiresAt time.Time    `json:"expires_at"`
+	UsedAt    sql.NullTime `json:"used_at"`
+}
+
 type Project struct {
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`
@@ -60,4 +70,5 @@ type User struct {
 	DeactivatedAt sql.NullTime `json:"deactivated_at"`
 	CreatedAt     time.Time    `json:"created_at"`
 	UpdatedAt     time.Time    `json:"updated_at"`
+	ApprovedAt    sql.NullTime `json:"approved_at"`
 }

@@ -43,8 +43,8 @@ func TestSchemaRules(t *testing.T) {
 	dbtest.Exec(t, db, `INSERT INTO projects_members VALUES ($1, $2, 'MEMBER', 'ACTIVE')`, project, user)
 
 	var role, visibility string
-	if err := db.QueryRow(`SELECT global_role FROM users`).Scan(&role); err != nil || role != "GUEST" {
-		t.Errorf("default global_role = %q, %v; want GUEST", role, err)
+	if err := db.QueryRow(`SELECT global_role FROM users`).Scan(&role); err != nil || role != "MEMBER" {
+		t.Errorf("default global_role = %q, %v; want MEMBER", role, err)
 	}
 	if err := db.QueryRow(`SELECT visibility FROM projects`).Scan(&visibility); err != nil || visibility != "PRIVATE" {
 		t.Errorf("default visibility = %q, %v; want PRIVATE", visibility, err)
@@ -60,6 +60,7 @@ func TestSchemaRules(t *testing.T) {
 		code        string
 	}{
 		{"unknown global role", `UPDATE users SET global_role = 'Admin'`, check},
+		{"guest as an account role", `UPDATE users SET global_role = 'GUEST'`, check},
 		{"unknown visibility", `UPDATE projects SET visibility = 'HIDDEN'`, check},
 		{"unknown project role", `UPDATE projects_members SET role = 'admin'`, check},
 		{"unknown membership status", `UPDATE projects_members SET status = 'BANNED'`, check},
@@ -74,5 +75,49 @@ func TestSchemaRules(t *testing.T) {
 				t.Errorf("got %v, want Postgres error %s", err, tc.code)
 			}
 		})
+	}
+}
+
+// Accounts from before registration was closed: a guest was never approved, so
+// it has to wait, and the others keep working.
+func TestCloseRegistrationKeepsExistingAccounts(t *testing.T) {
+	db := dbtest.New(t)
+	ctx := context.Background()
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, schema.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"GUEST", "MEMBER", "NITE_ADMIN"} {
+		dbtest.Exec(t, db, `INSERT INTO users (username, email, password_hash, global_role) VALUES ($1::text, $1::text, 'x', $1::text)`, role)
+	}
+	dbtest.Exec(t, db, `INSERT INTO sessions (token_hash, user_id, expires_at) SELECT sha256(username::bytea), id, NOW() + INTERVAL '1 day' FROM users`)
+
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+
+	for username, want := range map[string]struct {
+		role     string
+		approved bool
+		sessions int
+	}{
+		"GUEST":      {"MEMBER", false, 0},
+		"MEMBER":     {"MEMBER", true, 1},
+		"NITE_ADMIN": {"NITE_ADMIN", true, 1},
+	} {
+		var role string
+		var approved bool
+		var sessions int
+		err := db.QueryRow(`SELECT global_role, approved_at IS NOT NULL, (SELECT count(*) FROM sessions WHERE user_id = users.id)
+			FROM users WHERE username = $1`, username).Scan(&role, &approved, &sessions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if role != want.role || approved != want.approved || sessions != want.sessions {
+			t.Errorf("%s became %s, approved %v, %d sessions; want %+v", username, role, approved, sessions, want)
+		}
 	}
 }

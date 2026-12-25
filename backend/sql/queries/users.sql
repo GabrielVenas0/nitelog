@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (username, email, password_hash, global_role)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (username, email, password_hash, global_role, approved_at)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
 -- name: GetUserByID :one
@@ -9,7 +9,7 @@ FROM users
 WHERE id = $1;
 
 -- name: GetUserByUsername :one
-SELECT id, username, email, password_hash, global_role, deactivated_at
+SELECT id, username, email, password_hash, global_role, deactivated_at, approved_at
 FROM users
 WHERE username = $1;
 
@@ -19,6 +19,25 @@ SET password_hash = $2, updated_at = NOW()
 WHERE id = $1;
 
 -- name: SeedUser :execrows
-INSERT INTO users (username, email, password_hash, global_role)
-VALUES($1, $2, $3, $4)
+INSERT INTO users (username, email, password_hash, global_role, approved_at)
+VALUES($1, $2, $3, $4, NOW())
 ON CONFLICT DO NOTHING;
+
+-- name: UserEmailExists :one
+SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(sqlc.arg(email)));
+
+-- name: ListPendingUsers :many
+SELECT id, username, email, created_at
+FROM users
+WHERE approved_at IS NULL AND deactivated_at IS NULL
+ORDER BY created_at ASC;
+
+-- name: ApproveUser :execrows
+UPDATE users
+SET approved_at = NOW(), updated_at = NOW()
+WHERE id = $1 AND approved_at IS NULL AND deactivated_at IS NULL;
+
+-- name: DeletePendingUser :execrows
+-- Only an account that was never approved can be deleted.
+DELETE FROM users
+WHERE id = $1 AND approved_at IS NULL;

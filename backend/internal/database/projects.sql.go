@@ -106,10 +106,8 @@ const getMyProjects = `-- name: GetMyProjects :many
 SELECT p.id, p.name, p.visibility, p.github_repo, p.created_at, p.updated_at
 FROM projects p
 INNER JOIN projects_members pm ON p.id = pm.project_id
-INNER JOIN users u ON u.id = pm.user_id
 WHERE pm.user_id = $1
   AND pm.status = 'ACTIVE'
-  AND (p.visibility = 'PUBLIC' OR u.global_role <> 'GUEST')
 ORDER BY p.name ASC
 `
 

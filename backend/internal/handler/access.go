@@ -27,8 +27,8 @@ func (a projectAccess) isNiteAdmin() bool {
 	return a.globalRole == rbac.GlobalRoleNiteAdmin
 }
 
-// canRead lets anyone see a PUBLIC project. A PRIVATE one needs a membership,
-// and a global GUEST never sees it, whatever the membership says.
+// canRead lets anyone see a PUBLIC project. A PRIVATE one needs an ACTIVE
+// membership.
 func (a projectAccess) canRead() bool {
 	if a.isNiteAdmin() || a.visibility == rbac.VisibilityPublic {
 		return true
@@ -36,8 +36,7 @@ func (a projectAccess) canRead() bool {
 	return a.projectRole != "" && a.globalRole == rbac.GlobalRoleMember
 }
 
-// hasWriteRole reports whether the user has one of the given project roles. A
-// global GUEST never does, because it cannot write in any project.
+// hasWriteRole reports whether the user has one of the given project roles.
 func (a projectAccess) hasWriteRole(roles ...string) bool {
 	return a.globalRole == rbac.GlobalRoleMember && slices.Contains(roles, a.projectRole)
 }

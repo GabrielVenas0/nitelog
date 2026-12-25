@@ -7,13 +7,13 @@ import (
 )
 
 type Health struct {
-	Status    string `json:"status"`
-	Message   string `json:"message"`
+	Status    string    `json:"status"`
+	Message   string    `json:"message"`
 	Timestamp time.Time `json:"timestamp"`
 }
 
 func HealthCheck(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type","application/json")
+	w.Header().Set("Content-Type", "application/json")
 
 	h := Health{Status: "online", Message: "NiteLog API is running", Timestamp: time.Now()}
 

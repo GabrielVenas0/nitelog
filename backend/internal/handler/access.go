@@ -53,7 +53,8 @@ func (a projectAccess) canDeleteTask(task database.Task) bool {
 	return isCreator && a.hasWriteRole(rbac.ProjectRoleMember)
 }
 
-func (a projectAccess) canUpdateSettings() bool {
+// canManage covers the settings and the members of the project.
+func (a projectAccess) canManage() bool {
 	return a.isNiteAdmin() || a.hasWriteRole(rbac.ProjectRoleManager)
 }
 

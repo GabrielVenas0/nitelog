@@ -36,18 +36,19 @@ func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberPara
 }
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (name, github_repo)
-VALUES ($1, $2)
+INSERT INTO projects (name, github_repo, visibility)
+VALUES ($1, $2, $3)
 RETURNING id, name, visibility, github_repo, created_at, updated_at
 `
 
 type CreateProjectParams struct {
 	Name       string  `json:"name"`
 	GithubRepo *string `json:"github_repo"`
+	Visibility string  `json:"visibility"`
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
-	row := q.db.QueryRowContext(ctx, createProject, arg.Name, arg.GithubRepo)
+	row := q.db.QueryRowContext(ctx, createProject, arg.Name, arg.GithubRepo, arg.Visibility)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -201,6 +202,32 @@ type UpdateProjectGithubRepoParams struct {
 
 func (q *Queries) UpdateProjectGithubRepo(ctx context.Context, arg UpdateProjectGithubRepoParams) (Project, error) {
 	row := q.db.QueryRowContext(ctx, updateProjectGithubRepo, arg.ID, arg.GithubRepo)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateProjectVisibility = `-- name: UpdateProjectVisibility :one
+UPDATE projects
+SET visibility = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING id, name, visibility, github_repo, created_at, updated_at
+`
+
+type UpdateProjectVisibilityParams struct {
+	ID         uuid.UUID `json:"id"`
+	Visibility string    `json:"visibility"`
+}
+
+func (q *Queries) UpdateProjectVisibility(ctx context.Context, arg UpdateProjectVisibilityParams) (Project, error) {
+	row := q.db.QueryRowContext(ctx, updateProjectVisibility, arg.ID, arg.Visibility)
 	var i Project
 	err := row.Scan(
 		&i.ID,

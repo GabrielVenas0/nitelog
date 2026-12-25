@@ -31,10 +31,11 @@ type Project struct {
 }
 
 type ProjectsMember struct {
-	ProjectID uuid.UUID `json:"project_id"`
-	UserID    uuid.UUID `json:"user_id"`
-	Role      string    `json:"role"`
-	Status    string    `json:"status"`
+	ProjectID uuid.UUID    `json:"project_id"`
+	UserID    uuid.UUID    `json:"user_id"`
+	Role      string       `json:"role"`
+	Status    string       `json:"status"`
+	RemovedAt sql.NullTime `json:"removed_at"`
 }
 
 type Session struct {

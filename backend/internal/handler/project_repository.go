@@ -47,7 +47,7 @@ func (api *ApiConfig) UpdateProjectRepository(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if !access.canUpdateSettings() {
+	if !access.canManage() {
 		respondWithError(w, http.StatusForbidden, "Você não tem permissão para alterar este projeto.")
 		return
 	}

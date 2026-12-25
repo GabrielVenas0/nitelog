@@ -1,6 +1,6 @@
 -- name: CreateProject :one
-INSERT INTO projects (name, github_repo)
-VALUES ($1, $2)
+INSERT INTO projects (name, github_repo, visibility)
+VALUES ($1, $2, $3)
 RETURNING *;
 
 -- name: AddProjectMember :exec
@@ -22,6 +22,12 @@ WHERE u.id = sqlc.arg(user_id);
 -- name: UpdateProjectGithubRepo :one
 UPDATE projects
 SET github_repo = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING *;
+
+-- name: UpdateProjectVisibility :one
+UPDATE projects
+SET visibility = $2, updated_at = NOW()
 WHERE id = $1
 RETURNING *;
 

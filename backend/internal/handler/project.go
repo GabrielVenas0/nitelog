@@ -15,6 +15,21 @@ import (
 type projectReq struct {
 	Name       string  `json:"name"`
 	GithubRepo *string `json:"github_repo"`
+	Visibility string  `json:"visibility"`
+}
+
+// projectRes is a project with what the person asking may do in it.
+type projectRes struct {
+	database.Project
+	ProjectRole  string `json:"project_role"`
+	CanEditTasks bool   `json:"can_edit_tasks"`
+	CanManage    bool   `json:"can_manage"`
+}
+
+const invalidVisibility = "A visibilidade deve ser PUBLIC ou PRIVATE."
+
+func isVisibility(visibility string) bool {
+	return visibility == rbac.VisibilityPublic || visibility == rbac.VisibilityPrivate
 }
 
 func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
@@ -61,9 +76,18 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Visibility == "" {
+		req.Visibility = rbac.VisibilityPrivate
+	}
+	if !isVisibility(req.Visibility) {
+		respondWithError(w, http.StatusBadRequest, invalidVisibility)
+		return
+	}
+
 	project, err := qtx.CreateProject(r.Context(), database.CreateProjectParams{
 		Name:       req.Name,
 		GithubRepo: githubRepo,
+		Visibility: req.Visibility,
 	})
 	if err != nil {
 		if pqErr, ok := err.(*pq.Error); ok {
@@ -93,14 +117,9 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res := projectReq{
-		Name:       project.Name,
-		GithubRepo: project.GithubRepo,
-	}
-
 	w.WriteHeader(http.StatusCreated)
 
-	err = json.NewEncoder(w).Encode(res)
+	err = json.NewEncoder(w).Encode(project)
 	if err != nil {
 		log.Printf("[CreateProject] Erro ao encodar %v", err)
 		return
@@ -183,11 +202,52 @@ func (api *ApiConfig) GetProjectByID(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 
-	err = json.NewEncoder(w).Encode(project)
+	err = json.NewEncoder(w).Encode(projectRes{
+		Project:      project,
+		ProjectRole:  access.projectRole,
+		CanEditTasks: access.canCreateTask(),
+		CanManage:    access.canManage(),
+	})
 	if err != nil {
 		log.Printf("[ListProject] Erro ao encodar %v", err)
 		return
 	}
+}
+
+func (api *ApiConfig) UpdateProjectVisibility(w http.ResponseWriter, r *http.Request) {
+	access, ok := api.requireProjectAccess(w, r, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if !access.canManage() {
+		respondWithError(w, http.StatusForbidden, managersOnly)
+		return
+	}
+
+	var req struct {
+		Visibility string `json:"visibility"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondWithError(w, http.StatusBadRequest, "Corpo da requisição inválido.")
+		return
+	}
+	if !isVisibility(req.Visibility) {
+		respondWithError(w, http.StatusBadRequest, invalidVisibility)
+		return
+	}
+
+	project, err := api.DB.UpdateProjectVisibility(r.Context(), database.UpdateProjectVisibilityParams{
+		ID:         access.projectID,
+		Visibility: req.Visibility,
+	})
+	if err != nil {
+		log.Printf("[UpdateProjectVisibility] %v", err)
+		respondWithError(w, http.StatusInternalServerError, "Erro ao salvar a visibilidade do projeto.")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(project)
 }
 
 // func DeleteProject(w http.ResponseWriter, r *http.Request) {

@@ -41,3 +41,32 @@ WHERE id = $1 AND approved_at IS NULL AND deactivated_at IS NULL;
 -- Only an account that was never approved can be deleted.
 DELETE FROM users
 WHERE id = $1 AND approved_at IS NULL;
+
+-- name: ListAccounts :many
+SELECT id, username, email, global_role, deactivated_at
+FROM users
+WHERE approved_at IS NOT NULL
+ORDER BY LOWER(username), username;
+
+-- name: LockActiveAdmins :many
+-- Changes to who is an active admin take this lock, so they happen one at a time.
+SELECT id
+FROM users
+WHERE global_role = 'NITE_ADMIN' AND deactivated_at IS NULL AND approved_at IS NOT NULL
+ORDER BY id
+FOR UPDATE;
+
+-- name: SetGlobalRole :execrows
+UPDATE users
+SET global_role = $2, updated_at = NOW()
+WHERE id = $1 AND approved_at IS NOT NULL AND deactivated_at IS NULL;
+
+-- name: DeactivateUser :execrows
+UPDATE users
+SET deactivated_at = NOW(), updated_at = NOW()
+WHERE id = $1 AND approved_at IS NOT NULL AND deactivated_at IS NULL;
+
+-- name: ReactivateUser :execrows
+UPDATE users
+SET deactivated_at = NULL, updated_at = NOW()
+WHERE id = $1 AND deactivated_at IS NOT NULL;

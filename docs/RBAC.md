@@ -61,7 +61,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 ## Registration
 - Registration is not open: an account needs an approval or an invitation from a NITE_ADMIN before it can be used.
 - An approved or invited account is global_role=MEMBER.
-- Only a NITE_ADMIN can promote an account to NITE_ADMIN.
+- Only a NITE_ADMIN can promote an account to NITE_ADMIN, or make a NITE_ADMIN a MEMBER again.
 - The first NITE_ADMIN comes from server configuration. No default credentials.
 
 ## Account Deactivation
@@ -81,6 +81,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 5. Every project must retain at least one ACTIVE PROJECT_MANAGER unless NITE_ADMIN intervenes.
 6. A guest can never view a PRIVATE project.
 7. PROJECT_MANAGER may demote other PROJECT_MANAGERs, subject to invariant 5.
+8. A NITE_ADMIN cannot deactivate or demote their own account, so at least one active NITE_ADMIN always remains.
 
 ## Integrations
 - Each project may configure its own GitHub repository. Without one, no issue is created.

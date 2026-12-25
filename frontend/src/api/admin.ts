@@ -1,4 +1,9 @@
-import type { Invitation, NewInvitation, PendingRegistration } from '@/types'
+import type {
+  Account,
+  Invitation,
+  NewInvitation,
+  PendingRegistration,
+} from '@/types'
 import { api } from './client'
 
 export async function GetRegistrations(
@@ -30,4 +35,24 @@ export async function CreateInvitation(email: string): Promise<NewInvitation> {
 
 export async function RevokeInvitation(id: string): Promise<void> {
   await api.delete(`/admin/invitations/${id}`)
+}
+
+export async function GetAccounts(signal?: AbortSignal): Promise<Account[]> {
+  const response = await api.get('/admin/users', { signal })
+  return response.data
+}
+
+export async function DeactivateAccount(id: string): Promise<void> {
+  await api.post(`/admin/users/${id}/deactivate`)
+}
+
+export async function ReactivateAccount(id: string): Promise<void> {
+  await api.post(`/admin/users/${id}/reactivate`)
+}
+
+export async function UpdateGlobalRole(
+  id: string,
+  globalRole: Account['global_role'],
+): Promise<void> {
+  await api.put(`/admin/users/${id}/role`, { global_role: globalRole })
 }

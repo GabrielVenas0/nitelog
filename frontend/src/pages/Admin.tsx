@@ -2,14 +2,18 @@ import {
   apiErrorMessage,
   ApproveRegistration,
   CreateInvitation,
+  DeactivateAccount,
+  GetAccounts,
   GetInvitations,
   GetRegistrations,
+  ReactivateAccount,
   RejectRegistration,
   RevokeInvitation,
+  UpdateGlobalRole,
 } from '@/api'
 import { Button, Input } from '@/components/ui'
 import { useAuth } from '@/hooks'
-import type { NewInvitation } from '@/types'
+import type { Account, NewInvitation } from '@/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
@@ -30,6 +34,7 @@ export function Admin() {
       </h1>
       <Registrations />
       <Invitations />
+      <Accounts currentUserId={user.id} />
     </div>
   )
 }
@@ -43,7 +48,14 @@ function Registrations() {
   // Reload after an error too: another admin may have handled the same account.
   const onSettled = () =>
     queryClient.invalidateQueries({ queryKey: ['admin-registrations'] })
-  const approve = useMutation({ mutationFn: ApproveRegistration, onSettled })
+  const approve = useMutation({
+    mutationFn: ApproveRegistration,
+    onSettled: () => {
+      // An approved registration becomes an account.
+      queryClient.invalidateQueries({ queryKey: ['admin-accounts'] })
+      return onSettled()
+    },
+  })
   const reject = useMutation({ mutationFn: RejectRegistration, onSettled })
   const isSaving = approve.isPending || reject.isPending
 
@@ -154,6 +166,86 @@ function Invitations() {
   )
 }
 
+function Accounts({ currentUserId }: { currentUserId: string }) {
+  const queryClient = useQueryClient()
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['admin-accounts'],
+    queryFn: ({ signal }) => GetAccounts(signal),
+  })
+  const change = useMutation({
+    mutationFn: (request: () => Promise<void>) => request(),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['admin-accounts'] }),
+  })
+
+  const describe = (a: Account) =>
+    [
+      a.email,
+      a.global_role === 'NITE_ADMIN' ? 'administrador' : 'membro',
+      a.deactivated && 'conta desativada',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+
+  return (
+    <Section
+      title='Contas'
+      isLoading={isLoading}
+      isError={isError}
+      error={change.error}
+      emptyMessage={false}
+    >
+      {data?.map((a) => (
+        <Row
+          key={a.id}
+          title={a.id === currentUserId ? `${a.username} (você)` : a.username}
+          detail={describe(a)}
+        >
+          {a.deactivated && (
+            <Button
+              disabled={change.isPending}
+              onClick={() => change.mutate(() => ReactivateAccount(a.id))}
+            >
+              Reativar
+            </Button>
+          )}
+          {!a.deactivated && a.id !== currentUserId && (
+            <>
+              {a.global_role === 'MEMBER' ? (
+                <ConfirmButton
+                  key='promote'
+                  label='Tornar administrador'
+                  confirmLabel='Confirmar promoção'
+                  disabled={change.isPending}
+                  onConfirm={() =>
+                    change.mutate(() => UpdateGlobalRole(a.id, 'NITE_ADMIN'))
+                  }
+                />
+              ) : (
+                <ConfirmButton
+                  key='demote'
+                  label='Tornar membro'
+                  confirmLabel='Confirmar mudança'
+                  disabled={change.isPending}
+                  onConfirm={() =>
+                    change.mutate(() => UpdateGlobalRole(a.id, 'MEMBER'))
+                  }
+                />
+              )}
+              <ConfirmButton
+                label='Desativar'
+                confirmLabel='Confirmar desativação'
+                disabled={change.isPending}
+                onConfirm={() => change.mutate(() => DeactivateAccount(a.id))}
+              />
+            </>
+          )}
+        </Row>
+      ))}
+    </Section>
+  )
+}
+
 function InvitationLink({ invitation }: { invitation: NewInvitation }) {
   const [copied, setCopied] = useState(false)
   const link = `${window.location.origin}/register?invite=${invitation.token}`
@@ -249,7 +341,7 @@ function Row({
   )
 }
 
-/** Asks for a second click, because the action cannot be undone. */
+/** Asks for a second click, for actions that take something away or give power. */
 function ConfirmButton({
   label,
   confirmLabel,

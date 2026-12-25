@@ -64,6 +64,20 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const deactivateUser = `-- name: DeactivateUser :execrows
+UPDATE users
+SET deactivated_at = NOW(), updated_at = NOW()
+WHERE id = $1 AND approved_at IS NOT NULL AND deactivated_at IS NULL
+`
+
+func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deactivateUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deletePendingUser = `-- name: DeletePendingUser :execrows
 DELETE FROM users
 WHERE id = $1 AND approved_at IS NULL
@@ -134,6 +148,50 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 	return i, err
 }
 
+const listAccounts = `-- name: ListAccounts :many
+SELECT id, username, email, global_role, deactivated_at
+FROM users
+WHERE approved_at IS NOT NULL
+ORDER BY LOWER(username), username
+`
+
+type ListAccountsRow struct {
+	ID            uuid.UUID    `json:"id"`
+	Username      string       `json:"username"`
+	Email         string       `json:"email"`
+	GlobalRole    string       `json:"global_role"`
+	DeactivatedAt sql.NullTime `json:"deactivated_at"`
+}
+
+func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountsRow
+	for rows.Next() {
+		var i ListAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Email,
+			&i.GlobalRole,
+			&i.DeactivatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingUsers = `-- name: ListPendingUsers :many
 SELECT id, username, email, created_at
 FROM users
@@ -176,6 +234,52 @@ func (q *Queries) ListPendingUsers(ctx context.Context) ([]ListPendingUsersRow, 
 	return items, nil
 }
 
+const lockActiveAdmins = `-- name: LockActiveAdmins :many
+SELECT id
+FROM users
+WHERE global_role = 'NITE_ADMIN' AND deactivated_at IS NULL AND approved_at IS NOT NULL
+ORDER BY id
+FOR UPDATE
+`
+
+// Changes to who is an active admin take this lock, so they happen one at a time.
+func (q *Queries) LockActiveAdmins(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, lockActiveAdmins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reactivateUser = `-- name: ReactivateUser :execrows
+UPDATE users
+SET deactivated_at = NULL, updated_at = NOW()
+WHERE id = $1 AND deactivated_at IS NOT NULL
+`
+
+func (q *Queries) ReactivateUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reactivateUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const seedUser = `-- name: SeedUser :execrows
 INSERT INTO users (username, email, password_hash, global_role, approved_at)
 VALUES($1, $2, $3, $4, NOW())
@@ -196,6 +300,25 @@ func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) (int64, erro
 		arg.PasswordHash,
 		arg.GlobalRole,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setGlobalRole = `-- name: SetGlobalRole :execrows
+UPDATE users
+SET global_role = $2, updated_at = NOW()
+WHERE id = $1 AND approved_at IS NOT NULL AND deactivated_at IS NULL
+`
+
+type SetGlobalRoleParams struct {
+	ID         uuid.UUID `json:"id"`
+	GlobalRole string    `json:"global_role"`
+}
+
+func (q *Queries) SetGlobalRole(ctx context.Context, arg SetGlobalRoleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setGlobalRole, arg.ID, arg.GlobalRole)
 	if err != nil {
 		return 0, err
 	}

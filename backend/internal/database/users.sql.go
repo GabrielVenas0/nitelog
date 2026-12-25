@@ -100,10 +100,10 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 	return i, err
 }
 
-const seedUser = `-- name: SeedUser :exec
+const seedUser = `-- name: SeedUser :execrows
 INSERT INTO users (username, email, password_hash, global_role)
 VALUES($1, $2, $3, $4)
-ON CONFLICT (email) DO NOTHING
+ON CONFLICT DO NOTHING
 `
 
 type SeedUserParams struct {
@@ -113,12 +113,31 @@ type SeedUserParams struct {
 	GlobalRole   string `json:"global_role"`
 }
 
-func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) error {
-	_, err := q.db.ExecContext(ctx, seedUser,
+func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, seedUser,
 		arg.Username,
 		arg.Email,
 		arg.PasswordHash,
 		arg.GlobalRole,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateUserPasswordHash = `-- name: UpdateUserPasswordHash :exec
+UPDATE users
+SET password_hash = $2, updated_at = NOW()
+WHERE id = $1
+`
+
+type UpdateUserPasswordHashParams struct {
+	ID           uuid.UUID `json:"id"`
+	PasswordHash string    `json:"password_hash"`
+}
+
+func (q *Queries) UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPasswordHashParams) error {
+	_, err := q.db.ExecContext(ctx, updateUserPasswordHash, arg.ID, arg.PasswordHash)
 	return err
 }

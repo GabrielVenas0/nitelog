@@ -4,9 +4,13 @@ package rbac
 
 const (
 	GlobalRoleGuest     = "GUEST"
+	GlobalRoleMember    = "MEMBER"
 	GlobalRoleNiteAdmin = "NITE_ADMIN"
 
 	ProjectRoleManager = "PROJECT_MANAGER"
+	ProjectRoleMember  = "MEMBER"
+
+	VisibilityPublic = "PUBLIC"
 
 	MembershipActive = "ACTIVE"
 )

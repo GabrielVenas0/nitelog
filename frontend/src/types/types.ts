@@ -1,6 +1,7 @@
 export interface Project {
   id: string
   name: string
+  github_repo?: string | null
   created_at: string
   updated_at: string
 }

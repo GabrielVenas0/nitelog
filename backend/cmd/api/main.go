@@ -3,6 +3,7 @@ package main
 import (
 	"backend/env"
 	"backend/internal/database"
+	"backend/internal/github"
 	"backend/internal/handler"
 	"backend/internal/middleware"
 	"backend/internal/session"
@@ -27,9 +28,10 @@ func main() {
 		DB:       queries,
 		SqlDB:    db,
 		Sessions: session.NewStore(queries),
+		Issues:   github.NewService(),
 	}
 
-	api.SeedUsers()
+	api.SeedAdmin()
 
 	requireAuth := middleware.NewAuthMiddleware(api.Sessions)
 
@@ -44,6 +46,7 @@ func main() {
 	router.HandleFunc("GET /explore", requireAuth(api.GetExploreProjects))
 	router.HandleFunc("GET /myprojects", requireAuth(api.GetMyProjects))
 	router.HandleFunc("GET /projects/{id}", requireAuth(api.GetProjectByID))
+	router.HandleFunc("PUT /projects/{id}/repository", requireAuth(api.UpdateProjectRepository))
 	// router.HandleFunc("DELETE /projects/{id}", requireAuth(api.DeleteProject))
 
 	router.HandleFunc("POST /projects/{project_id}/tasks", requireAuth(api.CreateTask))

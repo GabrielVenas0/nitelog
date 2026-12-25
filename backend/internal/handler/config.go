@@ -17,4 +17,5 @@ type ApiConfig struct {
 	SqlDB    *sql.DB
 	Sessions *session.Store
 	Issues   IssueCreator
+	Limits   *Limits
 }

@@ -20,7 +20,7 @@ func newServer(t *testing.T) (*sql.DB, http.Handler) {
 	t.Helper()
 	db := dbtest.New(t)
 	queries := database.New(db)
-	api := handler.ApiConfig{DB: queries, SqlDB: db, Sessions: session.NewStore(queries)}
+	api := handler.ApiConfig{DB: queries, SqlDB: db, Sessions: session.NewStore(queries), Limits: handler.NewLimits()}
 	auth := middleware.NewAuthMiddleware(api.Sessions)
 
 	mux := http.NewServeMux()
@@ -32,6 +32,10 @@ func newServer(t *testing.T) (*sql.DB, http.Handler) {
 	mux.HandleFunc("GET /admin/registrations", auth(api.RequireAdmin(api.ListRegistrations)))
 	mux.HandleFunc("POST /admin/registrations/{id}/approve", auth(api.RequireAdmin(api.ApproveRegistration)))
 	mux.HandleFunc("DELETE /admin/registrations/{id}", auth(api.RequireAdmin(api.RejectRegistration)))
+	mux.HandleFunc("GET /admin/users", auth(api.RequireAdmin(api.ListAccounts)))
+	mux.HandleFunc("PUT /admin/users/{id}/role", auth(api.RequireAdmin(api.UpdateGlobalRole)))
+	mux.HandleFunc("POST /admin/users/{id}/deactivate", auth(api.RequireAdmin(api.DeactivateAccount)))
+	mux.HandleFunc("POST /admin/users/{id}/reactivate", auth(api.RequireAdmin(api.ReactivateAccount)))
 	mux.HandleFunc("GET /admin/invitations", auth(api.RequireAdmin(api.ListInvitations)))
 	mux.HandleFunc("POST /admin/invitations", auth(api.RequireAdmin(api.CreateInvitation)))
 	mux.HandleFunc("DELETE /admin/invitations/{id}", auth(api.RequireAdmin(api.RevokeInvitation)))

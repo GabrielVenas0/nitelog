@@ -29,6 +29,7 @@ func main() {
 		SqlDB:    db,
 		Sessions: session.NewStore(queries),
 		Issues:   github.NewService(),
+		Limits:   handler.NewLimits(),
 	}
 
 	api.SeedAdmin()
@@ -47,6 +48,10 @@ func main() {
 	router.HandleFunc("GET /admin/registrations", requireAuth(api.RequireAdmin(api.ListRegistrations)))
 	router.HandleFunc("POST /admin/registrations/{id}/approve", requireAuth(api.RequireAdmin(api.ApproveRegistration)))
 	router.HandleFunc("DELETE /admin/registrations/{id}", requireAuth(api.RequireAdmin(api.RejectRegistration)))
+	router.HandleFunc("GET /admin/users", requireAuth(api.RequireAdmin(api.ListAccounts)))
+	router.HandleFunc("PUT /admin/users/{id}/role", requireAuth(api.RequireAdmin(api.UpdateGlobalRole)))
+	router.HandleFunc("POST /admin/users/{id}/deactivate", requireAuth(api.RequireAdmin(api.DeactivateAccount)))
+	router.HandleFunc("POST /admin/users/{id}/reactivate", requireAuth(api.RequireAdmin(api.ReactivateAccount)))
 	router.HandleFunc("GET /admin/invitations", requireAuth(api.RequireAdmin(api.ListInvitations)))
 	router.HandleFunc("POST /admin/invitations", requireAuth(api.RequireAdmin(api.CreateInvitation)))
 	router.HandleFunc("DELETE /admin/invitations/{id}", requireAuth(api.RequireAdmin(api.RevokeInvitation)))
@@ -64,5 +69,5 @@ func main() {
 
 	router.HandleFunc("/health", handler.HealthCheck)
 
-	log.Fatal(http.ListenAndServe(":8080", middleware.EnableCORS(router)))
+	log.Fatal(http.ListenAndServe(":8080", middleware.EnableCORS(middleware.CheckOrigin(router))))
 }

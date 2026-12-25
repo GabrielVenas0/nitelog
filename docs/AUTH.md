@@ -26,8 +26,11 @@ Viewing a PUBLIC project needs no session. A request without one is a guest and 
 
 ## Passwords and Abuse
 - bcrypt; minimum 8 characters.
-- Rate limit on login and registration.
-- Check `Origin` on state-changing requests.
+- Rate limit, counted per network address in the memory of the server:
+  - Login: 10 wrong passwords for one account, or 50 for any accounts, in 15 minutes. Correct logins do not count.
+  - Registration: 30 attempts in 1 hour.
+  - Behind a proxy, every request comes from the address of the proxy. Before hosting Nitelog behind one, the API has to read the real address that the proxy sends.
+- State-changing requests from a browser are accepted only from the address of the frontend (`Origin`).
 
 ## Frontend
 - No tokens in `localStorage`.

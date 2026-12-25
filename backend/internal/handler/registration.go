@@ -21,6 +21,7 @@ const (
 	pqUniqueViolation     = "23505"
 	pqForeignKeyViolation = "23503"
 
+	adminsOnly        = "Apenas administradores podem fazer isso."
 	invalidInvitation = "Este convite não existe, já foi usado ou expirou."
 )
 
@@ -44,7 +45,7 @@ func (api *ApiConfig) RequireAdmin(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if user.GlobalRole != rbac.GlobalRoleNiteAdmin {
-			respondWithError(w, http.StatusForbidden, "Apenas administradores podem fazer isso.")
+			respondWithError(w, http.StatusForbidden, adminsOnly)
 			return
 		}
 		next(w, r)

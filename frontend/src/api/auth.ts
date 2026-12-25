@@ -62,3 +62,7 @@ export async function LoginApi({ username: u, password: p }: LoginApiProps) {
   })
   return response.data
 }
+
+export async function LogoutApi(): Promise<void> {
+  await api.post('/auth/logout')
+}

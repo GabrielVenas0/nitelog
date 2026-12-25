@@ -36,6 +36,7 @@ type userRes struct {
 const (
 	minPasswordLength = 8
 	maxPasswordLength = 24
+	maxUsernameLength = 100
 )
 
 type registerReq struct {
@@ -49,6 +50,11 @@ type registerReq struct {
 func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	if wait := api.Limits.register.Take(clientAddress(r)); wait > 0 {
+		respondTooManyAttempts(w, wait)
+		return
+	}
+
 	var req registerReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondWithError(w, http.StatusBadRequest, "Corpo da requisição inválido.")
@@ -57,8 +63,8 @@ func (api *ApiConfig) Register(w http.ResponseWriter, r *http.Request) {
 	invited := req.InvitationToken != ""
 
 	username := strings.TrimSpace(req.Username)
-	if username == "" || utf8.RuneCountInString(username) > 100 {
-		respondWithError(w, http.StatusBadRequest, "Informe um nome de usuário de até 100 caracteres.")
+	if username == "" || utf8.RuneCountInString(username) > maxUsernameLength {
+		respondWithError(w, http.StatusBadRequest, fmt.Sprintf("Informe um nome de usuário de até %d caracteres.", maxUsernameLength))
 		return
 	}
 
@@ -162,6 +168,18 @@ func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// No account has a longer name, so do not keep it in the limiter.
+	if utf8.RuneCountInString(req.Username) > maxUsernameLength {
+		respondWithError(w, http.StatusUnauthorized, "Credenciais inválidas.")
+		return
+	}
+
+	address := clientAddress(r)
+	if wait := api.Limits.takeLogin(address, req.Username); wait > 0 {
+		respondTooManyAttempts(w, wait)
+		return
+	}
+
 	user, err := api.DB.GetUserByUsername(r.Context(), req.Username)
 	if err != nil {
 		respondWithError(w, http.StatusUnauthorized, "Credenciais inválidas.")
@@ -173,6 +191,8 @@ func (api *ApiConfig) Login(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusUnauthorized, "Credenciais inválidas.")
 		return
 	}
+
+	api.Limits.refundLogin(address, req.Username)
 
 	if user.DeactivatedAt.Valid {
 		respondWithError(w, http.StatusForbidden, "Esta conta está desativada.")

@@ -41,3 +41,11 @@ export interface Invitation {
 export interface NewInvitation extends Invitation {
   token: string
 }
+
+export interface Account {
+  id: string
+  username: string
+  email: string
+  global_role: 'MEMBER' | 'NITE_ADMIN'
+  deactivated: boolean
+}

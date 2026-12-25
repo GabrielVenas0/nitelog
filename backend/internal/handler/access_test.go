@@ -27,7 +27,7 @@ func newTestAPI(t *testing.T) *ApiConfig {
 	t.Helper()
 	db := dbtest.New(t)
 	queries := database.New(db)
-	return &ApiConfig{DB: queries, SqlDB: db, Sessions: session.NewStore(queries)}
+	return &ApiConfig{DB: queries, SqlDB: db, Sessions: session.NewStore(queries), Limits: NewLimits()}
 }
 
 type fixture struct {

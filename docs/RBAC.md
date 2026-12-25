@@ -7,7 +7,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 ## Scopes & Roles
 - global_role: NITE_ADMIN | MEMBER | GUEST
 - project_role: PROJECT_MANAGER | MEMBER | GUEST
-- membership_status: INVITED | PENDING | ACTIVE (only ACTIVE enforces project_role)
+- membership_status: INVITED | PENDING | ACTIVE | LEFT | REMOVED (only ACTIVE enforces project_role)
 - project_visibility: PUBLIC | PRIVATE
 
 ## Visibility & Membership
@@ -18,6 +18,8 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 - PRIVATE: never visible to a global GUEST. A MEMBER needs an invitation or an approved request to get in.
 - Non-members, INVITED and PENDING users are not project members and have no project_role. On a PRIVATE project they have no access.
 - INVITED: the project invited the user, who still has to accept. PENDING: the user asked to join and awaits `membership.review`.
+- LEFT: the user left by choice. The normal rules apply again, with no invitation needed for a PUBLIC project (a PRIVATE one still needs a request or an invitation).
+- REMOVED: someone removed the user. They can only come back by invitation, on PUBLIC projects too.
 
 ## Global Permissions
 | Action | GUEST | MEMBER | NITE_ADMIN |
@@ -38,6 +40,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | Action | GUEST | MEMBER | PROJECT_MANAGER | NITE_ADMIN (global) |
 | --- | --- | --- | --- | --- |
 | project.read | ALLOW | ALLOW | ALLOW | ALLOW |
+| project.leave | ALLOW | ALLOW | ALLOW | ALLOW |
 | task.create | DENY | ALLOW | ALLOW | ALLOW |
 | task.update | DENY | ALLOW | ALLOW | ALLOW |
 | task.assign | DENY | ALLOW | ALLOW | ALLOW |
@@ -50,6 +53,11 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 | report.generate | DENY | DENY | ALLOW | ALLOW |
 | project.settings_sensitive.update | DENY | DENY | ALLOW | ALLOW |
 | project.delete | DENY | DENY | DENY | ALLOW |
+
+## Registration
+- Anyone can register; a new account is always global_role=GUEST.
+- Only a NITE_ADMIN can promote an account to MEMBER or NITE_ADMIN.
+- The first NITE_ADMIN comes from server configuration. No default credentials.
 
 ## Account Deactivation
 - Accounts are deactivated, never deleted. Tasks and other history of the user are kept (no cascade delete).
@@ -70,7 +78,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 - A PRIVATE project may only use a private repository.
 
 ## Open Questions
-- Can a MEMBER removed from a project rejoin it on their own (PUBLIC project), or only by invitation?
+- When someone leaves NITe: demote to GUEST, or deactivate the account?
 
 ## Out of Scope For Now
 - Microsoft / UNIJORGE sign-in and Microsoft 365 integrations.

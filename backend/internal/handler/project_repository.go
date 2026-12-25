@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/middleware"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -45,7 +46,7 @@ type projectRepositoryReq struct {
 func (api *ApiConfig) UpdateProjectRepository(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	userID, ok := r.Context().Value("userID").(string)
+	userID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return

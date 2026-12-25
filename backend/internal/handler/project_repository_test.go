@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/middleware"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,7 +49,7 @@ func newTestAPI(t *testing.T) (*ApiConfig, sqlmock.Sqlmock, *fakeIssues) {
 
 func newRequest(method, body string, userID uuid.UUID) *http.Request {
 	r := httptest.NewRequest(method, "/", strings.NewReader(body))
-	return r.WithContext(context.WithValue(r.Context(), "userID", userID.String()))
+	return r.WithContext(context.WithValue(r.Context(), middleware.UserIDKey, userID.String()))
 }
 
 func projectRow(id uuid.UUID, name string, repo any) *sqlmock.Rows {

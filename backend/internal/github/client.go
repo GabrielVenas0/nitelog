@@ -50,12 +50,12 @@ func (c *Client) PostIssue(ctx context.Context, repoName string, reqBody IssueRe
 
 	jsonPayload, err := json.Marshal(reqBody)
 	if err != nil {
-		return nil, fmt.Errorf("Failed Marshal Payload: %w", err)
+		return nil, fmt.Errorf("failed Marshal Payload: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewBuffer(jsonPayload))
 	if err != nil {
-		return nil, fmt.Errorf("Failed Http Request: %w", err)
+		return nil, fmt.Errorf("failed Http Request: %w", err)
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.token)
@@ -65,17 +65,17 @@ func (c *Client) PostIssue(ctx context.Context, repoName string, reqBody IssueRe
 
 	res, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Failed Github Request: %w", err)
+		return nil, fmt.Errorf("failed Github Request: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("Github Unexpected Error: %d", res.StatusCode)
+		return nil, fmt.Errorf("github Unexpected Error: %d", res.StatusCode)
 	}
 
 	var issueRes IssueResponse
 	if err := json.NewDecoder(res.Body).Decode(&issueRes); err != nil {
-		return nil, fmt.Errorf("Failed to decode Github Response: %w", err)
+		return nil, fmt.Errorf("failed to decode Github Response: %w", err)
 	}
 
 	return &issueRes, nil

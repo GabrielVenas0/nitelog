@@ -1,0 +1,36 @@
+# Auth Spec (NITE)
+
+Authentication only. Roles and permissions live in [RBAC.md](RBAC.md).
+
+## Decision
+Server-side sessions replace JWT, so that logout and account deactivation take effect immediately.
+
+## Session
+- Cookie with a random opaque token (32 bytes): `HttpOnly`, `Secure` (production), `SameSite=Lax`.
+- The database stores only the SHA-256 hash of the token.
+- Expires after 24 h without use, and always after 7 days.
+- Logout deletes the current session. Deactivation deletes all sessions of the user.
+
+## Request Order
+valid session -> active account -> role -> permission. Checked in the backend on every request.
+
+## Passwords and Abuse
+- bcrypt; minimum 8 characters.
+- Rate limit on login and registration.
+- Check `Origin` on state-changing requests.
+
+## Frontend
+- No tokens in `localStorage`.
+- Call `/auth/me` on load. On `401`, clear the query cache and go to login.
+- Logout button that calls the API and clears the query cache.
+
+## Proposed Schema (step 1, not applied yet)
+Migrations with `goose`. No real data exists, so the database is recreated from scratch.
+
+| Table | Change |
+| --- | --- |
+| users | `global_role` in (`GUEST`, `MEMBER`, `NITE_ADMIN`), default `GUEST`; `deactivated_at` nullable |
+| sessions (new) | `token_hash` PK, `user_id`, `created_at`, `last_used_at`, `expires_at` |
+| projects | `visibility` in (`PUBLIC`, `PRIVATE`), default `PRIVATE`; `github_repo` nullable; unique `name` |
+| projects_members | `role` in (`PROJECT_MANAGER`, `MEMBER`, `GUEST`); `status` in (`INVITED`, `PENDING`, `ACTIVE`, `LEFT`, `REMOVED`) |
+| foreign keys to users | no cascade delete (accounts are only deactivated) |

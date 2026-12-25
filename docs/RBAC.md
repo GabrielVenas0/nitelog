@@ -57,6 +57,7 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 ## Registration
 - Anyone can register; a new account is always global_role=GUEST.
 - Only a NITE_ADMIN can promote an account to MEMBER or NITE_ADMIN.
+- Someone who leaves NITe is demoted to GUEST and leaves their projects. The account is not deactivated.
 - The first NITE_ADMIN comes from server configuration. No default credentials.
 
 ## Account Deactivation
@@ -76,9 +77,6 @@ Precedence: explicit DENY > NITE_ADMIN override > project_role > global_role. De
 - Each project may configure its own GitHub repository. Without one, no issue is created.
 - With a repository configured, one task = one GitHub issue. Only users allowed to `task.create` can trigger it.
 - A PRIVATE project may only use a private repository.
-
-## Open Questions
-- When someone leaves NITe: demote to GUEST, or deactivate the account?
 
 ## Out of Scope For Now
 - Microsoft / UNIJORGE sign-in and Microsoft 365 integrations.

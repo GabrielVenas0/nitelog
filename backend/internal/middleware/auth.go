@@ -1,47 +1,42 @@
 package middleware
 
 import (
-	"backend/env"
+	"backend/internal/session"
+	"backend/internal/utils"
 	"context"
-	"fmt"
+	"errors"
+	"log"
 	"net/http"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 type contextKey string
 
 const UserIDKey contextKey = "userID"
 
-func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-
-		cookie, err := r.Cookie("session_token")
-		if err != nil {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-
-		tokenString := cookie.Value
-		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("método de assinatura inesperado: %v", token.Header["alg"])
+// NewAuthMiddleware lets a request through only with a valid session of an
+// active account, and puts the user's ID in the request context.
+func NewAuthMiddleware(sessions *session.Store) func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			cookie, err := r.Cookie(utils.SessionCookieName)
+			if err != nil {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
 			}
-			return []byte(env.Require("JWT_SECRET")), nil
-		})
-		if err != nil {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
 
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			userID := claims["user_id"].(string)
-			ctx := context.WithValue(r.Context(), UserIDKey, userID)
+			userID, err := sessions.Use(r.Context(), cookie.Value)
+			if errors.Is(err, session.ErrInvalid) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if err != nil {
+				log.Printf("failed to check session: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 
+			ctx := context.WithValue(r.Context(), UserIDKey, userID.String())
 			next.ServeHTTP(w, r.WithContext(ctx))
-		} else {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
 		}
 	}
 }

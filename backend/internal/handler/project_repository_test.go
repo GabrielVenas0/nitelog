@@ -2,17 +2,16 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/dbtest"
 	"backend/internal/middleware"
+	"backend/internal/rbac"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 )
 
@@ -30,145 +29,156 @@ func (f *fakeIssues) GitHubTaskSync(_ context.Context, repo, title, description 
 	return "https://github.example/issues/1", f.err
 }
 
-func newTestAPI(t *testing.T) (*ApiConfig, sqlmock.Sqlmock, *fakeIssues) {
+// newIssueAPI devolve uma API com banco próprio que registra as issues em vez de chamar o GitHub.
+func newIssueAPI(t *testing.T) (*ApiConfig, *fakeIssues) {
 	t.Helper()
-	db, mock, err := sqlmock.New()
+	db := dbtest.New(t)
+	issues := &fakeIssues{}
+	return &ApiConfig{DB: database.New(db), SqlDB: db, Issues: issues}, issues
+}
+
+func addIssueUser(t *testing.T, api *ApiConfig, name, globalRole string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	dbtest.Exec(t, api.SqlDB, `INSERT INTO users (id, username, email, password_hash, global_role) VALUES ($1, $2, $2, 'x', $3)`, id, name, globalRole)
+	return id
+}
+
+func addIssueProject(t *testing.T, api *ApiConfig, name string, repo *string) database.Project {
+	t.Helper()
+	project, err := api.DB.CreateProject(context.Background(), database.CreateProjectParams{Name: name, GithubRepo: repo})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Error(err)
-		}
-		_ = db.Close()
-	})
-
-	issues := &fakeIssues{}
-	return &ApiConfig{DB: database.New(db), SqlDB: db, Issues: issues}, mock, issues
+	return project
 }
 
-func newRequest(method, body string, userID uuid.UUID) *http.Request {
-	r := httptest.NewRequest(method, "/", strings.NewReader(body))
-	return r.WithContext(context.WithValue(r.Context(), middleware.UserIDKey, userID.String()))
-}
-
-func projectRow(id uuid.UUID, name string, repo any) *sqlmock.Rows {
-	now := time.Now()
-	return sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at", "github_repo"}).
-		AddRow(id.String(), name, now, now, repo)
-}
-
-func createTask(t *testing.T, api *ApiConfig, mock sqlmock.Sqlmock, projectName string, repo, label any) *httptest.ResponseRecorder {
+func addIssueMember(t *testing.T, api *ApiConfig, project database.Project, user uuid.UUID, role, status string) {
 	t.Helper()
-	userID, projectID := uuid.New(), uuid.New()
-	now := time.Now()
+	dbtest.Exec(t, api.SqlDB, `INSERT INTO projects_members (project_id, user_id, role, status) VALUES ($1, $2, $3, $4)`, project.ID, user, role, status)
+}
 
-	mock.ExpectQuery("INSERT INTO tasks").
-		WithArgs("Corrigir login", projectID, uuid.NullUUID{UUID: userID, Valid: true}).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "project_id", "creator_id", "status", "label", "created_at", "updated_at"}).
-			AddRow(uuid.NewString(), "Corrigir login", projectID.String(), userID.String(), "Não iniciado", label, now, now))
-	mock.ExpectQuery("FROM projects").WithArgs(projectID).WillReturnRows(projectRow(projectID, projectName, repo))
-
-	r := newRequest(http.MethodPost, `{"name":"Corrigir login"}`, userID)
-	r.SetPathValue("project_id", projectID.String())
+// callAs executa o handler como o usuário, com os parâmetros de rota do projeto.
+func callAs(user uuid.UUID, handler http.HandlerFunc, project uuid.UUID, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	r = r.WithContext(context.WithValue(r.Context(), middleware.UserIDKey, user.String()))
+	r.SetPathValue("id", project.String())
+	r.SetPathValue("project_id", project.String())
 	w := httptest.NewRecorder()
-	api.CreateTask(w, r)
+	handler(w, r)
 	return w
 }
 
-func TestCreateTaskSendsIssueToTheProjectRepository(t *testing.T) {
-	api, mock, issues := newTestAPI(t)
+func storedRepo(t *testing.T, api *ApiConfig, project uuid.UUID) string {
+	t.Helper()
+	row, err := api.DB.GetProjectById(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.GithubRepo == nil {
+		return ""
+	}
+	return *row.GithubRepo
+}
 
-	for _, w := range []*httptest.ResponseRecorder{
-		createTask(t, api, mock, "Projeto A", "repo-a", "bug"),
-		createTask(t, api, mock, "Projeto B", "repo-b", nil),
-	} {
-		if w.Code != http.StatusCreated {
+func repoName(name string) *string { return &name }
+
+func TestCreateTaskSendsIssueToTheProjectRepository(t *testing.T) {
+	api, issues := newIssueAPI(t)
+	user := addIssueUser(t, api, "gerente", "MEMBER")
+
+	for name, repo := range map[string]string{"Projeto A": "repo-a", "Projeto B": "repo-b"} {
+		project := addIssueProject(t, api, name, repoName(repo))
+		addIssueMember(t, api, project, user, rbac.ProjectRoleManager, rbac.MembershipActive)
+		issues.calls = nil
+
+		if w := callAs(user, api.CreateTask, project.ID, `{"name":"Corrigir login"}`); w.Code != http.StatusCreated {
 			t.Fatalf("status = %d: %s", w.Code, w.Body)
 		}
-	}
 
-	want := []issueCall{
-		{"repo-a", "Corrigir login", "**Tarefa:** Corrigir login\n**Projeto:** Projeto A\n**Status:** Não iniciado\n**Etiqueta:** bug"},
-		{"repo-b", "Corrigir login", "**Tarefa:** Corrigir login\n**Projeto:** Projeto B\n**Status:** Não iniciado"},
-	}
-	if len(issues.calls) != len(want) {
-		t.Fatalf("issues = %+v", issues.calls)
-	}
-	for i := range want {
-		if issues.calls[i] != want[i] {
-			t.Errorf("issue %d = %+v, esperava %+v", i, issues.calls[i], want[i])
+		want := issueCall{repo, "Corrigir login", "**Tarefa:** Corrigir login\n**Projeto:** " + name + "\n**Status:** Não iniciado"}
+		if len(issues.calls) != 1 || issues.calls[0] != want {
+			t.Errorf("issues = %+v, esperava %+v", issues.calls, want)
 		}
 	}
 }
 
-func TestCreateTaskWithoutRepositoryCreatesNoIssue(t *testing.T) {
-	api, mock, issues := newTestAPI(t)
+func TestIssueDescriptionIncludesLabel(t *testing.T) {
+	task := database.Task{Name: "Corrigir login", Status: "Feito"}
+	task.Label.String, task.Label.Valid = "bug", true
 
-	w := createTask(t, api, mock, "Projeto A", nil, nil)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("status = %d: %s", w.Code, w.Body)
-	}
-	if len(issues.calls) != 0 {
-		t.Errorf("nenhuma issue deveria ser criada: %+v", issues.calls)
+	if got := issueDescription(database.Project{Name: "Projeto A"}, task); !strings.HasSuffix(got, "\n**Etiqueta:** bug") {
+		t.Errorf("descrição = %q", got)
 	}
 }
 
-func TestCreateTaskSucceedsWhenGitHubFails(t *testing.T) {
-	api, mock, issues := newTestAPI(t)
-	issues.err = errors.New("GitHub fora do ar")
-
-	w := createTask(t, api, mock, "Projeto A", "repo-a", nil)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("status = %d: %s", w.Code, w.Body)
-	}
-	if len(issues.calls) != 1 {
-		t.Errorf("issues = %+v", issues.calls)
-	}
-}
-
-func TestCreateProjectStoresRepository(t *testing.T) {
+func TestCreateTaskWithoutIssue(t *testing.T) {
 	for name, tc := range map[string]struct {
-		body string
-		repo any
+		repo      *string
+		err       error
+		wantCalls int
 	}{
-		"com repositório": {`{"name":"Projeto A","github_repo":" repo-a "}`, "repo-a"},
-		"sem repositório": {`{"name":"Projeto A"}`, nil},
-		"em branco":       {`{"name":"Projeto A","github_repo":""}`, nil},
+		"sem repositório": {nil, nil, 0},
+		"falha do GitHub": {repoName("repo-a"), errors.New("GitHub fora do ar"), 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			api, mock, _ := newTestAPI(t)
-			projectID, userID := uuid.New(), uuid.New()
+			api, issues := newIssueAPI(t)
+			issues.err = tc.err
+			user := addIssueUser(t, api, "gerente", "MEMBER")
+			project := addIssueProject(t, api, "Projeto A", tc.repo)
+			addIssueMember(t, api, project, user, rbac.ProjectRoleManager, rbac.MembershipActive)
 
-			mock.ExpectBegin()
-			mock.ExpectQuery("INSERT INTO projects").WithArgs("Projeto A", tc.repo).
-				WillReturnRows(projectRow(projectID, "Projeto A", tc.repo))
-			mock.ExpectExec("INSERT INTO projects_members").WithArgs(projectID, userID, "admin").
-				WillReturnResult(sqlmock.NewResult(0, 1))
-			mock.ExpectCommit()
-
-			w := httptest.NewRecorder()
-			api.CreateProject(w, newRequest(http.MethodPost, tc.body, userID))
-
-			if w.Code != http.StatusCreated {
+			if w := callAs(user, api.CreateTask, project.ID, `{"name":"Corrigir login"}`); w.Code != http.StatusCreated {
 				t.Fatalf("status = %d: %s", w.Code, w.Body)
+			}
+			if len(issues.calls) != tc.wantCalls {
+				t.Errorf("issues = %+v", issues.calls)
+			}
+			tasks, err := api.DB.ListProjectTasks(context.Background(), project.ID)
+			if err != nil || len(tasks) != 1 {
+				t.Errorf("a tarefa deveria estar salva: %v, %v", tasks, err)
 			}
 		})
 	}
 }
 
-func TestCreateProjectRejectsInvalidRepository(t *testing.T) {
-	api, mock, _ := newTestAPI(t)
-	mock.ExpectBegin()
-	mock.ExpectRollback()
+func TestCreateProjectStoresRepository(t *testing.T) {
+	api, _ := newIssueAPI(t)
+	user := addIssueUser(t, api, "criador", "MEMBER")
 
-	w := httptest.NewRecorder()
-	api.CreateProject(w, newRequest(http.MethodPost, `{"name":"Projeto A","github_repo":"conta/repo-a"}`, uuid.New()))
+	for name, tc := range map[string]struct {
+		field      string
+		wantStatus int
+		wantRepo   string
+	}{
+		"Com repo":  {`,"github_repo":" repo-a "`, http.StatusCreated, "repo-a"},
+		"Sem repo":  {``, http.StatusCreated, ""},
+		"Em branco": {`,"github_repo":""`, http.StatusCreated, ""},
+		"Invalido":  {`,"github_repo":"conta/repo-a"`, http.StatusBadRequest, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := callAs(user, api.CreateProject, uuid.Nil, `{"name":"`+name+`"`+tc.field+`}`)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status = %d: %s", w.Code, w.Body)
+			}
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d: %s", w.Code, w.Body)
+			projects, err := api.DB.GetMyProjects(context.Background(), user)
+			if err != nil {
+				t.Fatal(err)
+			}
+			created := false
+			for _, p := range projects {
+				if p.Name == name {
+					created = true
+					if got := storedRepo(t, api, p.ID); got != tc.wantRepo {
+						t.Errorf("repositório = %q, esperava %q", got, tc.wantRepo)
+					}
+				}
+			}
+			if created != (tc.wantStatus == http.StatusCreated) {
+				t.Errorf("projeto criado = %v", created)
+			}
+		})
 	}
 }
 
@@ -180,52 +190,58 @@ func TestNormalizeGithubRepoRejectsInvalidNames(t *testing.T) {
 	}
 }
 
-func TestUpdateProjectRepository(t *testing.T) {
+func TestUpdateProjectRepositoryAccess(t *testing.T) {
 	for name, tc := range map[string]struct {
-		body string
-		repo any
+		globalRole, projectRole, status string
+		want                            int
 	}{
-		"define":           {`{"github_repo":"repo-b"}`, "repo-b"},
-		"remove com null":  {`{"github_repo":null}`, nil},
-		"remove com vazio": {`{"github_repo":""}`, nil},
+		"gerente ativo":       {"MEMBER", "PROJECT_MANAGER", "ACTIVE", http.StatusOK},
+		"admin sem vínculo":   {"NITE_ADMIN", "", "", http.StatusOK},
+		"gerente que saiu":    {"MEMBER", "PROJECT_MANAGER", "LEFT", http.StatusNotFound},
+		"gerente removido":    {"MEMBER", "PROJECT_MANAGER", "REMOVED", http.StatusNotFound},
+		"gerente convidado":   {"MEMBER", "PROJECT_MANAGER", "INVITED", http.StatusNotFound},
+		"membro ativo":        {"MEMBER", "MEMBER", "ACTIVE", http.StatusNotFound},
+		"membro sem vínculo":  {"MEMBER", "", "", http.StatusNotFound},
+		"GUEST global gestor": {"GUEST", "PROJECT_MANAGER", "ACTIVE", http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
-			api, mock, _ := newTestAPI(t)
-			projectID, userID := uuid.New(), uuid.New()
-			mock.ExpectQuery("UPDATE projects").WithArgs(tc.repo, projectID, userID).
-				WillReturnRows(projectRow(projectID, "Projeto A", tc.repo))
+			api, _ := newIssueAPI(t)
+			user := addIssueUser(t, api, "usuario", tc.globalRole)
+			project := addIssueProject(t, api, "Projeto A", repoName("repo-a"))
+			other := addIssueProject(t, api, "Projeto B", repoName("outro"))
+			if tc.projectRole != "" {
+				addIssueMember(t, api, project, user, tc.projectRole, tc.status)
+			}
 
-			r := newRequest(http.MethodPut, tc.body, userID)
-			r.SetPathValue("id", projectID.String())
-			w := httptest.NewRecorder()
-			api.UpdateProjectRepository(w, r)
-
-			if w.Code != http.StatusOK {
+			w := callAs(user, api.UpdateProjectRepository, project.ID, `{"github_repo":"repo-b"}`)
+			if w.Code != tc.want {
 				t.Fatalf("status = %d: %s", w.Code, w.Body)
 			}
-			var res map[string]any
-			if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
-				t.Fatal(err)
+
+			wantRepo := "repo-a"
+			if tc.want == http.StatusOK {
+				wantRepo = "repo-b"
 			}
-			if res["github_repo"] != tc.repo {
-				t.Errorf("github_repo = %v, esperava %v", res["github_repo"], tc.repo)
+			if got := storedRepo(t, api, project.ID); got != wantRepo {
+				t.Errorf("repositório = %q, esperava %q", got, wantRepo)
+			}
+			if got := storedRepo(t, api, other.ID); got != "outro" {
+				t.Errorf("outro projeto foi alterado: %q", got)
 			}
 		})
 	}
 }
 
-func TestUpdateProjectRepositoryRefusesNonAdmin(t *testing.T) {
-	api, mock, _ := newTestAPI(t)
-	projectID, userID := uuid.New(), uuid.New()
-	mock.ExpectQuery("UPDATE projects").WithArgs("repo-b", projectID, userID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at", "github_repo"}))
+func TestUpdateProjectRepositoryClears(t *testing.T) {
+	api, _ := newIssueAPI(t)
+	user := addIssueUser(t, api, "gerente", "MEMBER")
+	project := addIssueProject(t, api, "Projeto A", repoName("repo-a"))
+	addIssueMember(t, api, project, user, rbac.ProjectRoleManager, rbac.MembershipActive)
 
-	r := newRequest(http.MethodPut, `{"github_repo":"repo-b"}`, userID)
-	r.SetPathValue("id", projectID.String())
-	w := httptest.NewRecorder()
-	api.UpdateProjectRepository(w, r)
-
-	if w.Code != http.StatusNotFound {
+	if w := callAs(user, api.UpdateProjectRepository, project.ID, `{"github_repo":null}`); w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	if got := storedRepo(t, api, project.ID); got != "" {
+		t.Errorf("repositório = %q, esperava nenhum", got)
 	}
 }

@@ -24,8 +24,8 @@ valid session -> active account -> role -> permission. Checked in the backend on
 - Call `/auth/me` on load. On `401`, clear the query cache and go to login.
 - Logout button that calls the API and clears the query cache.
 
-## Proposed Schema (step 1, not applied yet)
-Migrations with `goose`. No real data exists, so the database is recreated from scratch.
+## Schema (step 1)
+Migrations with `goose`, in `backend/sql/schema`, applied when the API starts. No real data existed, so the database is recreated from scratch.
 
 | Table | Change |
 | --- | --- |

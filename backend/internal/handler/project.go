@@ -3,6 +3,7 @@ package handler
 import (
 	"backend/internal/database"
 	"backend/internal/middleware"
+	"backend/internal/rbac"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -81,7 +82,8 @@ func (api *ApiConfig) CreateProject(w http.ResponseWriter, r *http.Request) {
 	err = qtx.AddProjectMember(r.Context(), database.AddProjectMemberParams{
 		ProjectID: project.ID,
 		UserID:    userUUID,
-		Role:      "admin",
+		Role:      rbac.ProjectRoleManager,
+		Status:    rbac.MembershipActive,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Erro ao adicionar um admin ao projeto")

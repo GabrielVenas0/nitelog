@@ -13,25 +13,31 @@ import (
 )
 
 const addProjectMember = `-- name: AddProjectMember :exec
-INSERT INTO projects_members (project_id, user_id, role)
-VALUES ($1, $2, $3)
+INSERT INTO projects_members (project_id, user_id, role, status)
+VALUES ($1, $2, $3, $4)
 `
 
 type AddProjectMemberParams struct {
 	ProjectID uuid.UUID `json:"project_id"`
 	UserID    uuid.UUID `json:"user_id"`
 	Role      string    `json:"role"`
+	Status    string    `json:"status"`
 }
 
 func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberParams) error {
-	_, err := q.db.ExecContext(ctx, addProjectMember, arg.ProjectID, arg.UserID, arg.Role)
+	_, err := q.db.ExecContext(ctx, addProjectMember,
+		arg.ProjectID,
+		arg.UserID,
+		arg.Role,
+		arg.Status,
+	)
 	return err
 }
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (name, github_repo)
 VALUES ($1, $2)
-RETURNING id, name, created_at, updated_at, github_repo
+RETURNING id, name, visibility, github_repo, created_at, updated_at
 `
 
 type CreateProjectParams struct {
@@ -45,9 +51,10 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.GithubRepo,
 	)
 	return i, err
 }
@@ -93,7 +100,7 @@ func (q *Queries) GetExploreProjects(ctx context.Context, userID uuid.UUID) ([]G
 }
 
 const getMyProjects = `-- name: GetMyProjects :many
-SELECT p.id, p.name, p.created_at, p.updated_at, p.github_repo
+SELECT p.id, p.name, p.visibility, p.github_repo, p.created_at, p.updated_at
 FROM projects p
 INNER JOIN projects_members pm ON p.id = pm.project_id
 WHERE pm.user_id = $1
@@ -112,9 +119,10 @@ func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]Projec
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Visibility,
+			&i.GithubRepo,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.GithubRepo,
 		); err != nil {
 			return nil, err
 		}
@@ -130,7 +138,7 @@ func (q *Queries) GetMyProjects(ctx context.Context, userID uuid.UUID) ([]Projec
 }
 
 const getProjectById = `-- name: GetProjectById :one
-SELECT id, name, created_at, updated_at, github_repo
+SELECT id, name, visibility, github_repo, created_at, updated_at
 FROM projects
 WHERE id = $1 LIMIT 1
 `
@@ -141,9 +149,10 @@ func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (Project, er
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.GithubRepo,
 	)
 	return i, err
 }
@@ -151,15 +160,18 @@ func (q *Queries) GetProjectById(ctx context.Context, id uuid.UUID) (Project, er
 const updateProjectGithubRepo = `-- name: UpdateProjectGithubRepo :one
 UPDATE projects
 SET github_repo = $1, updated_at = NOW()
-WHERE id = $2
+WHERE projects.id = $2
   AND EXISTS (
     SELECT 1
-    FROM projects_members pm
-    WHERE pm.project_id = projects.id
-      AND pm.user_id = $3
-      AND pm.role = 'admin'
+    FROM users u
+    LEFT JOIN projects_members pm ON pm.user_id = u.id AND pm.project_id = projects.id
+    WHERE u.id = $3
+      AND (
+        u.global_role = 'NITE_ADMIN'
+        OR (u.global_role = 'MEMBER' AND pm.role = 'PROJECT_MANAGER' AND pm.status = 'ACTIVE')
+      )
   )
-RETURNING id, name, created_at, updated_at, github_repo
+RETURNING id, name, visibility, github_repo, created_at, updated_at
 `
 
 type UpdateProjectGithubRepoParams struct {
@@ -168,16 +180,17 @@ type UpdateProjectGithubRepoParams struct {
 	UserID     uuid.UUID `json:"user_id"`
 }
 
-// Só altera se o usuário for admin do projeto.
+// NITE_ADMIN ou PROJECT_MANAGER ativo; um GUEST global nunca altera nada.
 func (q *Queries) UpdateProjectGithubRepo(ctx context.Context, arg UpdateProjectGithubRepoParams) (Project, error) {
 	row := q.db.QueryRowContext(ctx, updateProjectGithubRepo, arg.GithubRepo, arg.ProjectID, arg.UserID)
 	var i Project
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Visibility,
+		&i.GithubRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.GithubRepo,
 	)
 	return i, err
 }

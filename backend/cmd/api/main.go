@@ -6,6 +6,8 @@ import (
 	"backend/internal/github"
 	"backend/internal/handler"
 	"backend/internal/middleware"
+	"backend/internal/session"
+	"context"
 	"log"
 	"net/http"
 )
@@ -15,33 +17,41 @@ func main() {
 
 	db := database.Connect()
 	defer func() { _ = db.Close() }()
+
+	if err := database.Migrate(context.Background(), db); err != nil {
+		log.Fatal("Error applying migrations: ", err)
+	}
+
 	queries := database.New(db)
 
 	api := handler.ApiConfig{
-		DB:     queries,
-		SqlDB:  db,
-		Issues: github.NewService(),
+		DB:       queries,
+		SqlDB:    db,
+		Sessions: session.NewStore(queries),
+		Issues:   github.NewService(),
 	}
 
 	api.SeedUsers()
+
+	requireAuth := middleware.NewAuthMiddleware(api.Sessions)
 
 	router := http.NewServeMux()
 
 	router.HandleFunc("POST /auth/register", api.Register)
 	router.HandleFunc("POST /auth/login", api.Login)
-	router.HandleFunc("POST /auth/logout", middleware.AuthMiddleware(handler.Logout))
-	router.HandleFunc("GET /auth/me", middleware.AuthMiddleware(api.GetMe))
+	router.HandleFunc("POST /auth/logout", api.Logout)
+	router.HandleFunc("GET /auth/me", requireAuth(api.GetMe))
 
-	router.HandleFunc("POST /projects", middleware.AuthMiddleware(api.CreateProject))
-	router.HandleFunc("GET /explore", middleware.AuthMiddleware(api.GetExploreProjects))
-	router.HandleFunc("GET /myprojects", middleware.AuthMiddleware(api.GetMyProjects))
-	router.HandleFunc("GET /projects/{id}", middleware.AuthMiddleware(api.GetProjectByID))
-	router.HandleFunc("PUT /projects/{id}/repository", middleware.AuthMiddleware(api.UpdateProjectRepository))
-	// router.HandleFunc("DELETE /projects/{id}",AuthMiddleware(handler.DeleteProject))
+	router.HandleFunc("POST /projects", requireAuth(api.CreateProject))
+	router.HandleFunc("GET /explore", requireAuth(api.GetExploreProjects))
+	router.HandleFunc("GET /myprojects", requireAuth(api.GetMyProjects))
+	router.HandleFunc("GET /projects/{id}", requireAuth(api.GetProjectByID))
+	router.HandleFunc("PUT /projects/{id}/repository", requireAuth(api.UpdateProjectRepository))
+	// router.HandleFunc("DELETE /projects/{id}", requireAuth(api.DeleteProject))
 
-	router.HandleFunc("POST /projects/{project_id}/tasks", middleware.AuthMiddleware(api.CreateTask))
-	router.HandleFunc("GET /projects/{project_id}/tasks", middleware.AuthMiddleware(api.ListProjectTasks))
-	router.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", middleware.AuthMiddleware(api.DeleteTask))
+	router.HandleFunc("POST /projects/{project_id}/tasks", requireAuth(api.CreateTask))
+	router.HandleFunc("GET /projects/{project_id}/tasks", requireAuth(api.ListProjectTasks))
+	router.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", requireAuth(api.DeleteTask))
 
 	router.HandleFunc("/health", handler.HealthCheck)
 

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/session"
 	"context"
 	"database/sql"
 )
@@ -12,7 +13,8 @@ type IssueCreator interface {
 }
 
 type ApiConfig struct {
-	DB     *database.Queries
-	SqlDB  *sql.DB
-	Issues IssueCreator
+	DB       *database.Queries
+	SqlDB    *sql.DB
+	Sessions *session.Store
+	Issues   IssueCreator
 }

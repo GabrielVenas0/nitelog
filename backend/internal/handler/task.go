@@ -13,10 +13,11 @@ import (
 )
 
 type taskReq struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	ProjectID string `json:"project_id"`
-	CreatorID string `json:"creator_id"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	ProjectID string  `json:"project_id"`
+	CreatorID string  `json:"creator_id"`
+	IssueURL  *string `json:"issue_url"`
 }
 
 func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
@@ -67,9 +68,8 @@ func (api *ApiConfig) CreateTask(w http.ResponseWriter, r *http.Request) {
 		Name:      task.Name,
 		ProjectID: task.ProjectID.String(),
 		CreatorID: task.CreatorID.UUID.String(),
+		IssueURL:  api.syncTaskIssue(r.Context(), task),
 	}
-
-	api.syncTaskIssue(r.Context(), task)
 
 	w.WriteHeader(http.StatusCreated)
 	err = json.NewEncoder(w).Encode(res)

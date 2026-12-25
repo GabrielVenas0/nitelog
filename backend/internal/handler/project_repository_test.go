@@ -48,7 +48,7 @@ func addIssueUser(t *testing.T, api *ApiConfig, name, globalRole string) uuid.UU
 
 func addIssueProject(t *testing.T, api *ApiConfig, name string, repo *string) database.Project {
 	t.Helper()
-	project, err := api.DB.CreateProject(context.Background(), database.CreateProjectParams{Name: name, GithubRepo: repo})
+	project, err := api.DB.CreateProject(context.Background(), database.CreateProjectParams{Name: name, GithubRepo: repo, Visibility: rbac.VisibilityPrivate})
 	if err != nil {
 		t.Fatal(err)
 	}

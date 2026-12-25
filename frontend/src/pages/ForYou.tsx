@@ -1,5 +1,5 @@
 import { useAuth } from '@/hooks/auth'
-import { Projects } from './Projects'
+import { MyProjects } from './Projects'
 
 export function ForYou() {
   const { user, isLoading } = useAuth()
@@ -21,7 +21,7 @@ export function ForYou() {
             Espaços Recomendados
           </h2>
           <div className='grid-cols'>
-            <Projects></Projects>
+            <MyProjects />
           </div>
         </div>
 

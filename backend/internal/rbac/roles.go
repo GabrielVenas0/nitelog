@@ -9,7 +9,12 @@ const (
 	ProjectRoleManager = "PROJECT_MANAGER"
 	ProjectRoleMember  = "MEMBER"
 
-	VisibilityPublic = "PUBLIC"
+	VisibilityPublic  = "PUBLIC"
+	VisibilityPrivate = "PRIVATE"
 
-	MembershipActive = "ACTIVE"
+	MembershipInvited = "INVITED"
+	MembershipPending = "PENDING"
+	MembershipActive  = "ACTIVE"
+	MembershipLeft    = "LEFT"
+	MembershipRemoved = "REMOVED"
 )

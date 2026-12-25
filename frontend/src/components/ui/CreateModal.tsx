@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useAuth } from '@/hooks'
 import {
   apiErrorMessage,
   CreateProjectApi,
@@ -9,8 +8,15 @@ import {
 } from '@/api'
 import { notifyError } from '@/utility'
 import { useQueryClient } from '@tanstack/react-query'
-import { Select, Button, Input, CloseButton, Textarea } from '@/components'
-import type { Project } from '@/types'
+import {
+  Select,
+  Button,
+  Input,
+  CloseButton,
+  Textarea,
+  VisibilitySelect,
+} from '@/components'
+import type { Project, Visibility } from '@/types'
 import { isCancel } from 'axios'
 import { useModal } from '@/hooks'
 
@@ -20,7 +26,6 @@ export function CreateModal() {
 
   const [itemType, setItemType] = useState('task')
   const [projects, setProjects] = useState<Project[]>([])
-  const { user } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   // Set when the modal opens inside a project.
@@ -67,10 +72,17 @@ export function CreateModal() {
       if (name == null) return
       const githubRepo = String(formData.get('githubrepo') ?? '').trim()
       try {
-        await CreateProjectApi(String(name), githubRepo || null)
-        navigate('/projects')
+        const project = await CreateProjectApi(
+          String(name),
+          githubRepo || null,
+          formData.get('visibility') as Visibility,
+        )
+        queryClient.invalidateQueries({ queryKey: ['my-projects'] })
+        closeModal()
+        navigate(`/projects/${project.id}/members`)
       } catch (error) {
         console.error('[CreateProject] Erro no CreateModal: ', error)
+        notifyError(apiErrorMessage(error, 'Não foi possível criar o projeto.'))
       }
     } else {
       const projectId = formData.get('project') as string
@@ -127,9 +139,7 @@ export function CreateModal() {
             required
           >
             <option value='task'>Tarefa</option>
-            {user?.global_role === 'NITE_ADMIN' && (
-              <option value='project'>Projeto</option>
-            )}
+            <option value='project'>Projeto</option>
           </Select>
 
           {itemType === 'project' ? (
@@ -146,6 +156,7 @@ export function CreateModal() {
                 placeholder='Ex: sotero-sos'
                 maxLength={100}
               />
+              <VisibilitySelect defaultValue='PRIVATE' />
             </div>
           ) : (
             <div className='flex flex-col gap-5'>

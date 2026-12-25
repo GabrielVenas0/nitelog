@@ -6,6 +6,8 @@ import {
   Register,
   NotFound,
   ConfigView,
+  ProjectMembers,
+  ProjectSettings,
   Admin,
 } from '@/pages'
 import {
@@ -43,6 +45,14 @@ export default function App() {
                   <Route
                     path='/projects/:id/kanban'
                     element={<Kanban />}
+                  ></Route>
+                  <Route
+                    path='/projects/:id/members'
+                    element={<ProjectMembers />}
+                  ></Route>
+                  <Route
+                    path='/projects/:id/settings'
+                    element={<ProjectSettings />}
                   ></Route>
                 </Route>
               </Route>

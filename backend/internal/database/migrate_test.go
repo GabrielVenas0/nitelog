@@ -40,7 +40,7 @@ func TestSchemaRules(t *testing.T) {
 	)
 	dbtest.Exec(t, db, `INSERT INTO users (id, username, email, password_hash) VALUES ($1, 'ana', 'ana@test', 'x')`, user)
 	dbtest.Exec(t, db, `INSERT INTO projects (id, name) VALUES ($1, 'site')`, project)
-	dbtest.Exec(t, db, `INSERT INTO projects_members VALUES ($1, $2, 'MEMBER', 'ACTIVE')`, project, user)
+	dbtest.Exec(t, db, `INSERT INTO projects_members (project_id, user_id, role, status) VALUES ($1, $2, 'MEMBER', 'ACTIVE')`, project, user)
 
 	var role, visibility string
 	if err := db.QueryRow(`SELECT global_role FROM users`).Scan(&role); err != nil || role != "MEMBER" {
@@ -63,6 +63,7 @@ func TestSchemaRules(t *testing.T) {
 		{"guest as an account role", `UPDATE users SET global_role = 'GUEST'`, check},
 		{"unknown visibility", `UPDATE projects SET visibility = 'HIDDEN'`, check},
 		{"unknown project role", `UPDATE projects_members SET role = 'admin'`, check},
+		{"guest as a project role", `UPDATE projects_members SET role = 'GUEST'`, check},
 		{"unknown membership status", `UPDATE projects_members SET status = 'BANNED'`, check},
 		{"duplicate project name", `INSERT INTO projects (name) VALUES ('site')`, unique},
 		{"unknown task status", `INSERT INTO tasks (name, project_id, status) SELECT 'x', id, 'Feito' FROM projects`, check},
@@ -119,6 +120,43 @@ func TestCloseRegistrationKeepsExistingAccounts(t *testing.T) {
 		}
 		if role != want.role || approved != want.approved || sessions != want.sessions {
 			t.Errorf("%s became %s, approved %v, %d sessions; want %+v", username, role, approved, sessions, want)
+		}
+	}
+}
+
+// A project guest could only read, so losing the role must not give write access.
+func TestProjectGuestsWaitForReview(t *testing.T) {
+	db := dbtest.New(t)
+	ctx := context.Background()
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, schema.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 4); err != nil {
+		t.Fatal(err)
+	}
+	dbtest.Exec(t, db, `INSERT INTO projects (name) VALUES ('site')`)
+	statuses := map[string]string{"ACTIVE": "PENDING", "LEFT": "LEFT", "REMOVED": "REMOVED"}
+	for before := range statuses {
+		dbtest.Exec(t, db, `INSERT INTO users (username, email, password_hash) VALUES ($1::text, $1::text, 'x')`, before)
+		dbtest.Exec(t, db, `INSERT INTO projects_members (project_id, user_id, role, status)
+			SELECT p.id, u.id, 'GUEST', u.username FROM projects p, users u WHERE u.username = $1`, before)
+	}
+
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+
+	for before, want := range statuses {
+		var role, status string
+		var removed bool
+		err := db.QueryRow(`SELECT pm.role, pm.status, pm.removed_at IS NOT NULL
+			FROM projects_members pm JOIN users u ON u.id = pm.user_id WHERE u.username = $1`, before).Scan(&role, &status, &removed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if role != "MEMBER" || status != want || removed != (want == "REMOVED") {
+			t.Errorf("%s guest became %s %s, removed %v", before, status, role, removed)
 		}
 	}
 }

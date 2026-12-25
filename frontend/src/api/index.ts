@@ -1,5 +1,6 @@
 export * from './client'
 export * from './projects'
+export * from './members'
 export * from './admin'
 export * from './auth'
 export * from './task'

@@ -34,9 +34,9 @@ type fixture struct {
 	api *ApiConfig
 
 	// People, named after what they are in the private and public projects.
-	niteAdmin, manager, member, otherMember, projectGuest uuid.UUID
-	invited, pending, left, removed                       uuid.UUID
-	outsider                                              uuid.UUID
+	niteAdmin, manager, member, otherMember uuid.UUID
+	invited, pending, left, removed         uuid.UUID
+	outsider                                uuid.UUID
 	// Someone who is not in the database.
 	unknown uuid.UUID
 
@@ -64,7 +64,6 @@ func newFixture(t *testing.T) *fixture {
 		{&f.manager, "manager", "MEMBER", "PROJECT_MANAGER", "ACTIVE"},
 		{&f.member, "member", "MEMBER", "MEMBER", "ACTIVE"},
 		{&f.otherMember, "other-member", "MEMBER", "MEMBER", "ACTIVE"},
-		{&f.projectGuest, "project-guest", "MEMBER", "GUEST", "ACTIVE"},
 		{&f.invited, "invited", "MEMBER", "PROJECT_MANAGER", "INVITED"},
 		{&f.pending, "pending", "MEMBER", "PROJECT_MANAGER", "PENDING"},
 		{&f.left, "left", "MEMBER", "PROJECT_MANAGER", "LEFT"},
@@ -82,6 +81,7 @@ func (f *fixture) addUser(t *testing.T, name, globalRole string) uuid.UUID {
 	t.Helper()
 	user, err := f.api.DB.CreateUser(context.Background(), database.CreateUserParams{
 		Username: name, Email: name + "@example.com", PasswordHash: "!", GlobalRole: globalRole,
+		ApprovedAt: sql.NullTime{Time: time.Now(), Valid: true},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -92,12 +92,11 @@ func (f *fixture) addUser(t *testing.T, name, globalRole string) uuid.UUID {
 func (f *fixture) addProject(t *testing.T, name, visibility string) database.Project {
 	t.Helper()
 	project, err := f.api.DB.CreateProject(context.Background(), database.CreateProjectParams{
-		Name: name, GithubRepo: repoName("repo"),
+		Name: name, GithubRepo: repoName("repo"), Visibility: visibility,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbtest.Exec(t, f.api.SqlDB, "UPDATE projects SET visibility = $1 WHERE id = $2", visibility, project.ID)
 	return project
 }
 
@@ -138,6 +137,20 @@ func (f *fixture) do(userID uuid.UUID, method, path, body string) *httptest.Resp
 	mux.HandleFunc("GET /myprojects", f.api.GetMyProjects)
 	mux.HandleFunc("GET /explore", f.api.GetExploreProjects)
 	mux.HandleFunc("GET /projects/{id}", f.api.GetProjectByID)
+	mux.HandleFunc("PUT /projects/{id}/visibility", f.api.UpdateProjectVisibility)
+	mux.HandleFunc("GET /projects/{id}/members", f.api.ListProjectMembers)
+	mux.HandleFunc("GET /myinvitations", f.api.GetMyProjectInvitations)
+	mux.HandleFunc("GET /projects/{id}/membership", f.api.GetMembership)
+	mux.HandleFunc("POST /projects/{id}/join", f.api.JoinProject)
+	mux.HandleFunc("POST /projects/{id}/leave", f.api.LeaveProject)
+	mux.HandleFunc("DELETE /projects/{id}/invitation", f.api.DeclineProjectInvitation)
+	mux.HandleFunc("DELETE /projects/{id}/request", f.api.CancelJoinRequest)
+	mux.HandleFunc("POST /projects/{id}/invitations", f.api.InviteMember)
+	mux.HandleFunc("DELETE /projects/{id}/invitations/{user_id}", f.api.CancelProjectInvitation)
+	mux.HandleFunc("POST /projects/{id}/requests/{user_id}/approve", f.api.ApproveJoinRequest)
+	mux.HandleFunc("DELETE /projects/{id}/requests/{user_id}", f.api.RejectJoinRequest)
+	mux.HandleFunc("PUT /projects/{id}/members/{user_id}/role", f.api.UpdateMemberRole)
+	mux.HandleFunc("DELETE /projects/{id}/members/{user_id}", f.api.RemoveMember)
 	mux.HandleFunc("GET /projects/{project_id}/tasks", f.api.ListProjectTasks)
 	mux.HandleFunc("POST /projects/{project_id}/tasks", f.api.CreateTask)
 	mux.HandleFunc("PUT /projects/{project_id}/tasks/{task_id}", f.api.UpdateTask)
@@ -170,7 +183,6 @@ func TestReadAccess(t *testing.T) {
 		{"nite admin", f.niteAdmin, http.StatusOK, http.StatusOK},
 		{"manager", f.manager, http.StatusOK, http.StatusOK},
 		{"member", f.member, http.StatusOK, http.StatusOK},
-		{"project guest", f.projectGuest, http.StatusOK, http.StatusOK},
 		{"invited", f.invited, http.StatusNotFound, http.StatusOK},
 		{"pending", f.pending, http.StatusNotFound, http.StatusOK},
 		{"left", f.left, http.StatusNotFound, http.StatusOK},
@@ -297,7 +309,6 @@ func TestCreateTaskAccess(t *testing.T) {
 		{"nite admin", f.niteAdmin, f.private, http.StatusCreated},
 		{"manager", f.manager, f.private, http.StatusCreated},
 		{"member", f.member, f.private, http.StatusCreated},
-		{"project guest", f.projectGuest, f.private, http.StatusForbidden},
 		{"left", f.left, f.private, http.StatusNotFound},
 		{"manager of another project", f.outsider, f.private, http.StatusNotFound},
 		{"unknown user", f.unknown, f.private, http.StatusNotFound},
@@ -341,7 +352,6 @@ func TestDeleteTaskAccess(t *testing.T) {
 		{"manager", f.manager, f.member, f.private, http.StatusNoContent},
 		{"creator", f.member, f.member, f.private, http.StatusNoContent},
 		{"member who is not the creator", f.otherMember, f.member, f.private, http.StatusForbidden},
-		{"creator who is now a project guest", f.projectGuest, f.projectGuest, f.private, http.StatusForbidden},
 		{"creator who left", f.left, f.left, f.private, http.StatusNotFound},
 		{"manager of another project", f.outsider, f.member, f.private, http.StatusNotFound},
 		{"unknown user", f.unknown, f.member, f.private, http.StatusNotFound},

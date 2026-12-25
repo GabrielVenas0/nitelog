@@ -36,7 +36,6 @@ func TestUpdateTaskAccess(t *testing.T) {
 		{"nite admin", f.niteAdmin, f.private, http.StatusOK},
 		{"manager", f.manager, f.private, http.StatusOK},
 		{"member who is not the creator", f.otherMember, f.private, http.StatusOK},
-		{"project guest", f.projectGuest, f.private, http.StatusForbidden},
 		{"left", f.left, f.private, http.StatusNotFound},
 		{"manager of another project", f.outsider, f.private, http.StatusNotFound},
 		{"unknown user", f.unknown, f.private, http.StatusNotFound},

@@ -1,5 +1,4 @@
 import {
-  apiErrorMessage,
   ApproveRegistration,
   CreateInvitation,
   DeactivateAccount,
@@ -11,7 +10,7 @@ import {
   RevokeInvitation,
   UpdateGlobalRole,
 } from '@/api'
-import { Button, Input } from '@/components/ui'
+import { Button, ConfirmButton, Input, Row, Section } from '@/components/ui'
 import { useAuth } from '@/hooks'
 import type { Account, NewInvitation } from '@/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -278,95 +277,5 @@ function InvitationLink({ invitation }: { invitation: NewInvitation }) {
         </Button>
       </div>
     </div>
-  )
-}
-
-interface SectionProps {
-  title: string
-  isLoading: boolean
-  isError: boolean
-  error: Error | null
-  emptyMessage: string | false
-  header?: React.ReactNode
-  children: React.ReactNode
-}
-
-function Section({
-  title,
-  isLoading,
-  isError,
-  error,
-  emptyMessage,
-  header,
-  children,
-}: SectionProps) {
-  return (
-    <section className='flex flex-col gap-4'>
-      <h2 className='text-lg font-semibold text-(--textPrimary)'>{title}</h2>
-      {header}
-      {error && (
-        <p role='alert' className='text-sm text-red-500'>
-          {apiErrorMessage(error, 'Não foi possível salvar a alteração.')}
-        </p>
-      )}
-      {isLoading && <p className='text-(--textMuted)'>Carregando...</p>}
-      {isError && (
-        <p role='alert' className='text-sm text-red-500'>
-          Não foi possível carregar esta lista.
-        </p>
-      )}
-      {emptyMessage && <p className='text-(--textMuted)'>{emptyMessage}</p>}
-      <ul className='flex flex-col gap-2'>{children}</ul>
-    </section>
-  )
-}
-
-function Row({
-  title,
-  detail,
-  children,
-}: {
-  title: string
-  detail: string
-  children: React.ReactNode
-}) {
-  return (
-    <li className='flex flex-wrap items-center justify-between gap-3 rounded-md border border-(--border) p-3'>
-      <div className='min-w-0'>
-        <p className='font-medium break-words text-(--textPrimary)'>{title}</p>
-        <p className='text-sm break-words text-(--textSecondary)'>{detail}</p>
-      </div>
-      <div className='flex items-center gap-2'>{children}</div>
-    </li>
-  )
-}
-
-/** Asks for a second click, for actions that take something away or give power. */
-function ConfirmButton({
-  label,
-  confirmLabel,
-  disabled,
-  onConfirm,
-}: {
-  label: string
-  confirmLabel: string
-  disabled: boolean
-  onConfirm: () => void
-}) {
-  const [isAsking, setIsAsking] = useState(false)
-
-  return (
-    <button
-      type='button'
-      disabled={disabled}
-      onBlur={() => setIsAsking(false)}
-      onClick={() => {
-        if (isAsking) onConfirm()
-        setIsAsking(!isAsking)
-      }}
-      className='cursor-pointer rounded-sm border border-(--border) px-2 py-1.5 text-red-500 transition-colors hover:bg-(--accentedBg)'
-    >
-      {isAsking ? confirmLabel : label}
-    </button>
   )
 }

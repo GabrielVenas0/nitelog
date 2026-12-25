@@ -12,7 +12,7 @@ func respondWithError(w http.ResponseWriter, statusCode int, message string) {
 
 	m := map[string]string{"error": message}
 
-	json.NewEncoder(w).Encode(m)
+	_ = json.NewEncoder(w).Encode(m)
 }
 
 // // func projectExists(id string) bool {

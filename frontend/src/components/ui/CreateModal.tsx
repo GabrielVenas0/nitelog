@@ -64,8 +64,9 @@ export function CreateModal() {
     } else {
       const projectId = formData.get('project') as string
       const name = formData.get('taskname')
+      if (name == null) return
       try {
-        await CreateTaskApi(projectId, name)
+        await CreateTaskApi(projectId, String(name))
         closeModal()
       } catch (error) {
         console.error('[CreateTask] Erro no CreateModal', error)

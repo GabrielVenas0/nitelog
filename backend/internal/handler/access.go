@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/middleware"
 	"database/sql"
 	"errors"
 	"log"
@@ -54,7 +55,7 @@ func (a projectAccess) canDeleteTask(task database.Task) bool {
 // A project the caller cannot read gets the same 404 as one that does not
 // exist, so the response does not reveal which private projects exist.
 func (api *ApiConfig) requireProjectAccess(w http.ResponseWriter, r *http.Request, rawProjectID string) (projectAccess, bool) {
-	rawUserID, ok := r.Context().Value("userID").(string)
+	rawUserID, ok := r.Context().Value(middleware.UserIDKey).(string)
 	if !ok {
 		respondWithError(w, http.StatusInternalServerError, "Erro interno: usuário não identificado no contexto")
 		return projectAccess{}, false

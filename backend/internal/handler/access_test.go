@@ -2,6 +2,7 @@ package handler
 
 import (
 	"backend/internal/database"
+	"backend/internal/middleware"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,7 +36,7 @@ func newTestAPI(t *testing.T) *ApiConfig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { _ = admin.Close() })
 
 	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
@@ -59,7 +60,7 @@ func newTestAPI(t *testing.T) *ApiConfig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	files, err := filepath.Glob("../../sql/schema/*.sql")
 	if err != nil || len(files) == 0 {
@@ -172,7 +173,7 @@ func (f *fixture) do(userID uuid.UUID, method, path, body string) *httptest.Resp
 	mux.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", f.api.DeleteTask)
 
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req = req.WithContext(context.WithValue(req.Context(), "userID", userID.String()))
+	req = req.WithContext(context.WithValue(req.Context(), middleware.UserIDKey, userID.String()))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec

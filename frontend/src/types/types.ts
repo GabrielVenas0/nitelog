@@ -53,13 +53,24 @@ export interface ProjectMember {
   status: 'ACTIVE' | 'INVITED' | 'PENDING'
 }
 
+/** The columns of the board, in order. The API accepts only these values. */
+export const TASK_STATUSES = [
+  'Não iniciado',
+  'Em andamento',
+  'Concluído',
+] as const
+
+export type TaskStatus = (typeof TASK_STATUSES)[number]
+
 export interface Task {
   id: string
   name: string
+  description: string
   project_id: string
   creator_id: string | null
-  status: string
+  status: TaskStatus
   label: string | null
+  issue_url: string | null
   created_at: string
   updated_at: string
 }

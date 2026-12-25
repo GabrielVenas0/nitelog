@@ -79,6 +79,8 @@ func main() {
 
 	router.HandleFunc("POST /projects/{project_id}/tasks", requireAuth(api.CreateTask))
 	router.HandleFunc("GET /projects/{project_id}/tasks", requireAuth(api.ListProjectTasks))
+	router.HandleFunc("PUT /projects/{project_id}/tasks/{task_id}", requireAuth(api.UpdateTask))
+	router.HandleFunc("PUT /projects/{project_id}/tasks/{task_id}/status", requireAuth(api.UpdateTaskStatus))
 	router.HandleFunc("DELETE /projects/{project_id}/tasks/{task_id}", requireAuth(api.DeleteTask))
 
 	router.HandleFunc("/health", handler.HealthCheck)

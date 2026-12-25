@@ -1,4 +1,4 @@
-import type { Task } from '@/types'
+import type { Task, TaskStatus } from '@/types'
 import { api } from './client'
 
 export async function GetTasks(
@@ -6,28 +6,52 @@ export async function GetTasks(
   signal?: AbortSignal,
 ): Promise<Task[]> {
   const response = await api.get(`/projects/${projectId}/tasks`, { signal })
-  return response.data
+  // The API sends null for a project without tasks.
+  return response.data ?? []
 }
 
 export async function CreateTaskApi(
   projectId: string,
   name: string,
+  description: string,
 ): Promise<Task> {
   const response = await api.post<Task>(`/projects/${projectId}/tasks`, {
-    name: name,
+    name,
+    description,
   })
+  return response.data
+}
+
+export async function UpdateTaskApi(
+  projectId: string,
+  taskId: string,
+  name: string,
+  description: string,
+): Promise<Task> {
+  const response = await api.put<Task>(
+    `/projects/${projectId}/tasks/${taskId}`,
+    { name, description },
+  )
+  return response.data
+}
+
+export async function UpdateTaskStatusApi(
+  projectId: string,
+  taskId: string,
+  status: TaskStatus,
+): Promise<Task> {
+  const response = await api.put<Task>(
+    `/projects/${projectId}/tasks/${taskId}/status`,
+    { status },
+  )
   return response.data
 }
 
 export async function DeleteTaskApi(
   projectId: string,
   taskID: string,
-): Promise<Task> {
-  const response = await api.delete<Task>(
-    `/projects/${projectId}/tasks/${taskID}`,
-    {},
-  )
-  return response.data
+): Promise<void> {
+  await api.delete(`/projects/${projectId}/tasks/${taskID}`)
 }
 
 export async function GetCompletedTasks(signal?: AbortSignal): Promise<Task> {

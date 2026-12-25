@@ -1,15 +1,22 @@
 import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { CreateProjectApi, CreateTaskApi, GetMyProjects } from '@/api'
+import { useNavigate, useParams } from 'react-router-dom'
+import {
+  apiErrorMessage,
+  CreateProjectApi,
+  CreateTaskApi,
+  GetMyProjects,
+} from '@/api'
+import { notifyError } from '@/utility'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Select,
   Button,
   Input,
   CloseButton,
+  Textarea,
   VisibilitySelect,
 } from '@/components'
 import type { Project, Visibility } from '@/types'
-import { useQueryClient } from '@tanstack/react-query'
 import { isCancel } from 'axios'
 import { useModal } from '@/hooks'
 
@@ -21,6 +28,8 @@ export function CreateModal() {
   const [projects, setProjects] = useState<Project[]>([])
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // Set when the modal opens inside a project.
+  const { id: currentProjectId } = useParams<{ id: string }>()
 
   useEffect(() => {
     if (!isOpen) return
@@ -73,16 +82,25 @@ export function CreateModal() {
         navigate(`/projects/${project.id}/members`)
       } catch (error) {
         console.error('[CreateProject] Erro no CreateModal: ', error)
+        notifyError(apiErrorMessage(error, 'Não foi possível criar o projeto.'))
       }
     } else {
       const projectId = formData.get('project') as string
       const name = formData.get('taskname')
       if (name == null) return
       try {
-        await CreateTaskApi(projectId, String(name))
+        await CreateTaskApi(
+          projectId,
+          String(name),
+          String(formData.get('taskdescription') ?? ''),
+        )
+        queryClient.invalidateQueries({
+          queryKey: ['project-tasks', projectId],
+        })
         closeModal()
       } catch (error) {
         console.error('[CreateTask] Erro no CreateModal', error)
+        notifyError(apiErrorMessage(error, 'Não foi possível criar a tarefa.'))
       }
     }
   }
@@ -142,7 +160,14 @@ export function CreateModal() {
             </div>
           ) : (
             <div className='flex flex-col gap-5'>
-              <Select name='project' label='Vincular ao Projeto' required>
+              <Select
+                // The default only applies once the projects are loaded.
+                key={projects.length}
+                name='project'
+                label='Vincular ao Projeto'
+                defaultValue={currentProjectId}
+                required
+              >
                 {projects.length === 0 ? (
                   <option value=''>Sem projetos disponíveis</option>
                 ) : (
@@ -159,7 +184,15 @@ export function CreateModal() {
                 name='taskname'
                 label='Título da Tarefa'
                 placeholder='Ex: Corrigir bug no formulário'
+                minLength={3}
+                maxLength={100}
                 required
+              />
+              <Textarea
+                name='taskdescription'
+                label='Descrição (opcional)'
+                maxLength={5000}
+                rows={4}
               />
             </div>
           )}

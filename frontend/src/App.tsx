@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import {
   Projects,
   ForYou,
@@ -38,6 +38,10 @@ export default function App() {
                   <Route path='/admin' element={<Admin />}></Route>
                 </Route>
                 <Route path='/projects/:id' element={<ProjectLayout />}>
+                  <Route
+                    index
+                    element={<Navigate to='kanban' replace />}
+                  ></Route>
                   <Route
                     path='/projects/:id/kanban'
                     element={<Kanban />}

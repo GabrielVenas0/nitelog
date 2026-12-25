@@ -47,14 +47,16 @@ type Session struct {
 }
 
 type Task struct {
-	ID        uuid.UUID      `json:"id"`
-	Name      string         `json:"name"`
-	ProjectID uuid.UUID      `json:"project_id"`
-	CreatorID uuid.NullUUID  `json:"creator_id"`
-	Status    string         `json:"status"`
-	Label     sql.NullString `json:"label"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	ID          uuid.UUID      `json:"id"`
+	Name        string         `json:"name"`
+	ProjectID   uuid.UUID      `json:"project_id"`
+	CreatorID   uuid.NullUUID  `json:"creator_id"`
+	Status      string         `json:"status"`
+	Label       sql.NullString `json:"label"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	IssueUrl    *string        `json:"issue_url"`
+	Description string         `json:"description"`
 }
 
 type TaskAssignee struct {
